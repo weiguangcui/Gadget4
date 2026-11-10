@@ -1,0 +1,380 @@
+# Port AREPO's moving-mesh hydrodynamics to GADGET-4
+
+**Goal.** Add *only* AREPO's moving Voronoi-mesh finite-volume hydrodynamics to GADGET-4 as a
+compile-time alternative to SPH. Build it on GADGET-4's own infrastructure rather than AREPO's:
+domain decomposition, MPI/shared-memory communication, gravity, time integration, I/O, restart
+and FoF/SUBFIND.
+
+Status markers: `[ ]` open, `[~]` in progress, `[x]` done, `[!]` blocked.
+The AI updates the progress log at the end of this file in every session.
+
+## 0. Context
+
+- **GADGET-4:** `/home/weiguang/github/Gadget4`. Base is `master` at `f761d8e` (upstream `c64a4a2` plus the fork's docs and CI changes).
+  Work on branch `moving-mesh`. **Never commit to `master`**: a GitHub Action merges upstream into it every night.
+- **AREPO reference:** `/home/weiguang/github/arepo`, public version at commit `351aa81`
+  (https://gitlab.mpcdf.mpg.de/vrs/arepo.git).
+  - Its source code is the specification; the papers are background.
+  - Do not edit this checkout.
+  - Do not use code from any other AREPO variant on this machine (e.g. `~/github/arepo-TNG`).
+- **Papers:**
+  - Springel 2010, MNRAS 401, 791: the moving-mesh method.
+  - Pakmor et al. 2016, MNRAS 455, 1134: the gradient estimate and time integration used by public AREPO.
+  - Weinberger, Springel & Pakmor 2020, ApJS 248, 32 (arXiv:1909.04667): public release and test suite.
+  - Springel et al. 2021 (arXiv:2010.03567): GADGET-4.
+  - MHD only: Pakmor et al. 2011, MNRAS 418, 1392; Pakmor & Springel 2013, MNRAS 432, 176.
+- **Size:** about 26k lines of C to port:
+  - `src/mesh/voronoi`: 16.4k lines
+  - `src/hydro`: 4.3k lines
+  - `src/mesh`: 1.3k lines
+  - `src/utils/predicates.c` and `mpz_extension.c`: 4.4k lines (exact geometric predicates)
+  - plus cell-data hooks in ~39 files across 12 other AREPO subsystems: gravity, domain, io,
+    subfind, time_integration, fof, init, star_formation, cooling, ngbtree, utils, debug_md5.
+
+## 1. Decisions (user fills in before work starts; proposed default in brackets)
+
+- [ ] **D1 End use.** [Cosmological galaxy formation; later combined with the Simba physics on branch `Gadget4-Simba`?]
+- [ ] **D2 Scope.**
+  - Core [in]:
+    - 3D mesh
+    - exact Riemann solver and `RIEMANN_HLLC`
+    - least-squares gradients and slope limiter
+    - Pakmor+2016 time integration, if this is different to the GADGET-4 time integration then implement it; if not, then just use the GADGET-4 one.
+    - mesh regularization: `REGULARIZE_MESH_CM_DRIFT`, `REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED`, `REGULARIZE_MESH_FACE_ANGLE`
+    - `VORONOI_STATIC_MESH`
+    - `TREE_BASED_TIMESTEPS` and local time bins; similar to the time integration, only implement if different.
+    - periodic box; similar to the time integration, only implement if different.
+    - self-gravity; similar to the time integration, only implement if different.
+    - comoving integration; similar to the time integration, only implement if different.
+    - refinement: `REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`, `REFINEMENT_VOLUME_LIMIT`, `JEANS_REFINEMENT`; similar to the time integration, only implement if different.
+  - Required by AREPO's own test suite [in]: `ONEDIMS`, `TWODIMS`, `READ_MASS_AS_DENSITY_IN_INPUT`, and
+    `REFLECTIVE_X/Y/Z` (=1 reflective, =2 inflow/outflow). The boundaries are used by `shocktube_1d`,
+    `interacting_blastwaves_1d`, `noh_2d` and `noh_3d`; GADGET-4 has nothing equivalent.
+  - Later or undecided:
+    - `PASSIVE_SCALARS`
+    - `MHD` (with `MHD_POWELL`, `RIEMANN_HLLD`)
+    - `ONEDIMS_SPHERICAL`
+    - `MESHRELAX`
+    - `ADDBACKGROUNDGRID` (useful to turn SPH ICs of isolated systems into mesh ICs)
+    - `REFINEMENT_HIGH_RES_GAS`
+    - `NODEREFINE_BACKGROUND_GRID`
+  - Not ported, because GADGET-4 has its own: gravity tree/PM, domain decomposition, FoF/SUBFIND,
+    the I/O framework, IC generation.
+- [ ] **D3 Cooling and star formation.** [Adapt GADGET-4's `cooling_sfr` to cells; it is also the
+  Springel & Hernquist 2003 model.] The alternative is to port AREPO's `COOLING`/`USE_SFR`.
+- [ ] **D4 Master switch.** AREPO has none because the mesh is always on. [e.g. `VORONOI`]
+  - With it on, all SPH code paths are compiled out: density, hydra, init_entropy, artificial
+    viscosity, SPH timestep.
+  - With it off, GADGET-4 behaves exactly as today: same output as the M0 baseline.
+- [ ] **D5 Naming.** [Mesh-only options and parameters keep their AREPO names verbatim. Concepts GADGET-4
+  already has keep the GADGET-4 name. Publish an AREPO↔GADGET-4 mapping table.] See §3.
+- [ ] **D6 Precision.** [Mesh runs require `DOUBLEPRECISION=1` (gives 64-bit integer positions) at
+  first; all 16 AREPO examples use it.]
+- [ ] **D7 Fidelity.** [Faithful port first: same algorithms and AREPO function names, so results stay
+  comparable. Improvements come later, and each is logged as a deviation.]
+- [ ] **D8 Compute budget.** [Local machine, 14 cores, at most 30 min per test.] Cluster for multi-node tests: [?]
+
+## 2. Environment (blockers, part of M0)
+
+- [x] **Create `Makefile.systype` for both codes.** Neither has one. Add a `buildsystem/Makefile.path.*`
+  entry for the serial HDF5 path if needed.
+- [x] **Work around the new toolchain.**
+  - GCC 15.2 defaults to C23 for C sources. If AREPO fails to compile, add `-std=gnu17`.
+  - Python 3.14 with NumPy 2.3.5: 10 of AREPO's 33 `examples/*/{create,check}.py` use `np.float`/`np.int`,
+    which were removed in NumPy 1.24. Patch copies of the scripts, never the originals.
+- [x] **Watch `.gitignore`.** It ignores `*.sh` and `*.hdf5`, so a new `examples/*/Config.sh` or shell
+  script is silently left out of commits.
+  - `git add -f` Config files, as upstream did for its examples.
+  - Write test drivers in Python.
+  - Never commit HDF5 files.
+- [x] **Create `CLAUDE.md`** once the build works: stable rules from §7, plus the exact build and test commands.
+
+## 3. Facts the design must handle
+
+**Compile-time options.** GADGET-4 has 147, AREPO has 162; 41 names exist in both.
+- Same name, different meaning:
+  - `TWODIMS`/`ONEDIMS`: in GADGET-4 they only restrict the SPH kernels; gravity, PM and domain stay 3D.
+  - `ADAPTIVE_HYDRO_SOFTENING`: in GADGET-4 it scales with the SPH smoothing length; in AREPO with cell size.
+- Same name and concept, but separate implementations: `COOLING`, `HIERARCHICAL_GRAVITY`, `FORCE_EQUAL_TIMESTEPS`, …
+  Check that the GADGET-4 version does what the AREPO mesh code expects.
+- Same concept, different name (AREPO → GADGET-4):
+  - `NSOFTTYPES` → `NSOFTCLASSES`
+  - `USE_SFR` → `STARFORMATION`
+  - `LONGIDS` → `IDS_64BIT`
+  - `OUTPUTPOTENTIAL` / `OUTPUTACCELERATION` / `OUTPUTTIMESTEP` → `OUTPUT_POTENTIAL` / `OUTPUT_ACCELERATION` / `OUTPUT_TIMESTEP`
+- No equivalent:
+  - AREPO `LONG_X=<any factor>` versus GADGET-4 `LONG_X_BITS`, a power-of-two reduction tied to the integer position grid.
+  - AREPO `GRAVITY_NOT_PERIODIC` (periodic mesh box with open gravity, used by `galaxy_merger_star_formation_3d`)
+    versus GADGET-4's all-or-nothing `PERIODIC`/`GRAVITY_TALLBOX`.
+  - `REFLECTIVE_X/Y/Z`.
+- Timesteps: GADGET-4's SPH always calls `NgbTree.tree_based_timesteps()`, while AREPO's `TREE_BASED_TIMESTEPS` is optional.
+
+**Runtime parameters.**
+- About 30 are AREPO-only:
+  - mesh shaping: `CellShapingSpeed`, `CellShapingFactor`, `CellMaxAngleFactor`
+  - refinement targets: `ReferenceGasPartMass`, `TargetGasMassFactor`, `RefinementCriterion`, `DerefinementCriterion`
+  - volume limits: `MaxVolume`, `MinVolume`, `MaxVolumeDiff`, `MeanVolume`
+  - floors: `MinimumDensityOnStartUp`, `LimitUBelowThisDensity`, `LimitUBelowCertainDensityToThisValue`, `MinGasTemp`
+  - other: `TypeOfTimestepCriterion`, `MultipleDomains`, …
+- `CoolingOn`, `StarformationOn` and `PeriodicBoundariesOn` are runtime switches in AREPO but compile-time options in GADGET-4.
+- The softening families are renamed: `Softening{ComovingType,MaxPhysType,TypeOfPartType}<N>` →
+  `Softening{ComovingClass,MaxPhysClass,ClassOfPartType}<N>`.
+- Some shared names mean different things under SPH and mesh: `CourantFac`, `DesNumNgb`, `MaxNumNgbDeviation`, `GasSoftFactor`.
+- Consequence: an AREPO `param.txt` does not run in GADGET-4 unchanged, so a translator is needed (§5).
+
+**Architecture.**
+- **Main loop.**
+  - AREPO `run()` (`src/main/run.c`) builds the mesh once per sync point and uses it for two flux
+    half-steps (Pakmor+2016): second-half fluxes closing the previous step → gravity → timesteps →
+    first-half fluxes opening the next step → (de)refinement → drift, domain decomposition → rebuild.
+    (Corrected in M1; an earlier version of this file wrongly said the mesh is built twice per step.)
+  - GADGET-4 `sim::run()` (`src/main/run.cc`) does: drift → domain decomposition → NgbTree build → densities →
+    hydro 2nd half → gravity 2nd half → timesteps + gravity 1st half → hydro 1st half.
+- **Drift.** Mesh-generating points move with the vertex velocity, not the fluid velocity. This affects
+  `predict.cc`, the drift of NgbTree node `vmin/vmax`, and the lightcone crossing tests.
+- **Coordinates.**
+  - GADGET-4 stores integer `IntPos` (32/64/128 bit, with periodic wrap by overflow).
+  - AREPO's Delaunay code maps doubles into [1,2) and uses the 52-bit mantissa as integer coordinates
+    (`USEDBITS 52` in `voronoi.h`), with GMP for exact predicates.
+  - Consequence: GMP becomes a GADGET-4 build dependency. Periodic and mirror images must be generated explicitly.
+- **Communication.**
+  - AREPO uses a halo model: ghost search via the ngb tree, `mesh_setup_exchange`, `exchange_primitive_variables[_and_gradients]`.
+  - GADGET-4 SPH fetches foreign tree nodes on demand through MPI-3 shared memory (`tree_fetch_foreign_nodes`),
+    and reserves listener ranks in multi-node runs.
+  - Always use the object's communicator, never `MPI_COMM_WORLD`.
+  - AREPO's 1D Voronoi code runs on 1 MPI task only (`voronoi_1d.c`).
+- **Cell state.**
+  - GADGET-4 `SphP` is entropy-based: `Entropy`, `EntropyPred`, `DtEntropy`, `Hsml`, `VelPred`, …
+  - Cells need conserved mass, momentum and energy, plus `Volume`, `Utherm`, `Pressure`, gradients,
+    `VelVertex`, `Center`, and face/area data.
+  - Domain exchange, restart files, snapshot I/O, sorting/reordering and `debug_md5` must all carry these fields.
+  - The Delaunay/Voronoi arrays are large and grow dynamically, so they must use the movable allocations of
+    `Mem` and fit inside `MaxMemSize`.
+- **Modules that assume SPH.**
+  - `cooling_sfr` uses `get_utherm_from_entropy`, `set_entropy_from_utherm` and `DtEntropy`.
+  - FoF/SUBFIND read gas density and Hsml.
+  - Also: lightcones, `GENERATE_GAS_IN_ICS`, and the startup density loop and `init_entropy`.
+- **Creating and removing cells** (refinement, derefinement, star formation):
+  - gas stays at `P[0..NumGas-1]`
+  - the timebin lists are updated
+  - new IDs are unique and fit the configured ID width, because merger trees and SUBFIND rely on IDs
+  - GADGET-4's star formation already spawns or converts particles and hands out new IDs from `All.MaxID`
+    (`src/cooling_sfr/starformation.cc`). Reuse that pattern.
+  - AREPO's `domain_rearrange.c` and `domain_DC_update.c` (Voronoi dynamic update) have no direct GADGET-4 counterpart.
+- **Gravity.**
+  - Source terms act on momentum and total energy.
+  - Cell softening comes from the cell radius.
+  - Must work with `HIERARCHICAL_GRAVITY`, FMM, `PMGRID` and `CELL_CENTER_GRAVITY`.
+- **Vacuum.** Mesh codes cannot model vacuum. Isolated systems (Evrard sphere, galaxies) need a box filled
+  with low-density background cells.
+
+**GADGET-4 build checks.** Plain `make` fails unless all of these hold. Never use `make build` to skip them.
+- The first `#include` in every source file is `gadgetconfig.h`.
+- Every macro used in code is listed in `Template-Config.sh` or `defines_extra`.
+- Every `Template-Config.sh` option is documented in `documentation/04_config-options.md`, and no stale entries remain there.
+- Every `add_param` parameter is documented in `documentation/05_parameterfile.md`.
+
+## 4. Milestones (own commits each; the gate must pass before the next milestone starts)
+
+- [x] **M0 Environment and baselines.** Done 2026-11-10, with one open item:
+  - [!] AREPO reference for `cosmo_box_star_formation_3d` is missing: the run does not finish within
+    30 minutes on this machine (see progress log). Needed only for the M9 gate. Waiting for the user.
+  - Do §2.
+  - Build AREPO and run its examples (the `test.sh` logic: create.py → run → check.py) with the patched scripts.
+  - Store outputs and logs outside both repos, e.g. `~/mm-reference/arepo-351aa81/`, and record pass/fail.
+  - Build the GADGET-4 examples. Run small SPH ones (e.g. `G2-gassphere`) twice to measure run-to-run
+    reproducibility, and keep them as the SPH regression baseline.
+- [~] **M1 Design document** `documentation/moving_mesh_design.md`. Draft written 2026-11-10; waiting for user review.
+  - Answer every item in §3.
+  - Include a table mapping each AREPO file/function to its GADGET-4 location.
+  - Include a table mapping each AREPO global (`P`, `SphP`, `Mesh`, `DC`, `All`, `ThisTask`, `NTask`) to a GADGET-4 member.
+  - **Stop for user review.**
+- [ ] **M2 Skeleton.**
+  - Master switch.
+  - Empty mesh solver class as a `sim` member, like `sph NgbTree`.
+  - GMP in the build system.
+  - Option and parameter registration, with doc stubs.
+  - Gate: `make` passes with the switch on and off, and SPH examples match the M0 baseline.
+- [ ] **M3 1D finite-volume solver (1 rank).**
+  - Port the shared pieces: `finite_volume_solver`, the exact and HLLC Riemann solvers, gradients and limiter,
+    `update_primitive_variables`, timestep and kicks, with `voronoi_1d`.
+  - Gate: `wave_1d` passes AREPO's `check.py` (its tolerance scales as N⁻², i.e. 2nd order); also run a
+    resolution sweep.
+  - Then add `REFLECTIVE_X`. Gate: `shocktube_1d` and `interacting_blastwaves_1d` pass.
+- [ ] **M4 2D/3D mesh construction, serial first, then MPI.** Covers Delaunay/Voronoi construction,
+  ghost search and exchange, and periodic and mirror images.
+  - Gate: cell volumes sum to the box volume to round-off.
+  - Gate: per-cell volumes match AREPO's (`OUTPUT_VOLUME`) for the same initial point set.
+  - Gate: the mesh is identical with 1, 2, 4 and 8 ranks.
+- [ ] **M5 Hydro on 2D/3D meshes.**
+  - Order: static mesh first, then moving mesh with regularization. Use `FORCE_EQUAL_TIMESTEPS` first,
+    then the examples' own `TREE_BASED_TIMESTEPS` with local time bins.
+  - Gate: `gresho_2d`, `yee_2d`, `noh_2d` and `noh_3d` pass `check.py`.
+  - Gate: Galilean invariance, i.e. a boosted run matches an unboosted one.
+- [ ] **M6 Gravity coupling.**
+  - Gate: an Evrard collapse (from `examples/G2-gassphere` ICs plus background cells) conserves energy,
+    and its profiles match an AREPO run on identical ICs.
+  - Gate: a 3D polytrope in hydrostatic equilibrium stays static.
+- [ ] **M7 Refinement and derefinement.**
+  - Gate: the cell-count history and the cell-mass distribution match AREPO's.
+  - Gate: IDs stay unique.
+  - Gate: restarting mid-run gives the same result as an uninterrupted run.
+- [ ] **M8 Cosmology.**
+  - Gate: a Zel'dovich pancake matches the analytic solution.
+  - Gate: the Santa Barbara cluster entropy profile matches the literature (Frenk et al. 1999; Springel 2010).
+- [ ] **M9 Cooling and star formation** (per D3), plus open gravity with a periodic mesh box.
+  - Gate: `cosmo_box_star_formation_3d` and `galaxy_merger_star_formation_3d` pass `check.py`.
+  - The merger example's `create.py` runs AREPO itself with `ADDBACKGROUNDGRID` to turn SPH ICs into mesh ICs.
+    Use those AREPO-made ICs for both codes unless `ADDBACKGROUNDGRID` is ported.
+- [ ] **M10 Analysis compatibility.** FoF/SUBFIND, lightcones and merger trees work on mesh runs.
+- [ ] **M11 Optional features** (per D2). MHD gates: `alfven_wave_1d`, `mhd_shocktube_1d`, `current_sheet_2d`.
+- [ ] **M12 Performance.**
+  - Compare wall-clock time and memory per cell with AREPO on the same problem.
+  - Measure strong scaling.
+  - Do one multi-node run, which exercises the listener ranks.
+
+AREPO examples that do not exercise the mesh: `cosmo_box_gravity_only_3d`, `cosmo_zoom_gravity_only_3d`
+and `isolated_galaxy_collisionless_3d` (dark matter only). `polytrope_1d_spherical` needs `ONEDIMS_SPHERICAL`.
+
+## 5. Testing rules
+
+- **Reuse AREPO's checkers.** Run its `create.py`/`check.py` unchanged (apart from the NumPy fix) on GADGET-4
+  output. This requires AREPO-compatible output:
+  - `SnapshotFileBase snap`, giving `snap_%03d.hdf5`
+  - PartType0 fields `Coordinates`, `Velocities`, `Masses`, `Density`, `InternalEnergy`, `ParticleIDs`,
+    `CenterOfMass`, `PressureGradient`, `Acceleration` (plus `MagneticField` with MHD)
+  - header `NumPart_Total`, `BoxSize`, `Time`
+  - group fields `GroupPos`, `GroupMass`, `SubhaloPos`, `SubhaloMass`, `SubhaloHalfmassRad`
+  - `sfr.txt`
+- **Translate settings.** Write one translator from an AREPO `Config.sh` + `param.txt` to the GADGET-4
+  equivalents, so both codes always run from the same settings. Side-by-side comparisons must use
+  outputs at identical times.
+- **Expect agreement, not identity.** Results will not match AREPO bit for bit: the gravity solver, domain
+  decomposition and summation order all differ. Report per test:
+  - L1 error versus the analytic solution
+  - L1 difference versus AREPO
+  - conserved totals
+  - cell count
+  - number of steps
+  - runtime
+- **Always check:**
+  - mass is conserved exactly
+  - momentum is conserved to round-off (periodic box, no gravity)
+  - energy drift is reported
+  - results do not depend on the rank count (1/2/4/8) beyond round-off
+  - a restarted run matches an uninterrupted one
+  - with the switch off, SPH output equals the M0 baseline
+- **Literature.** Compare with the Weinberger+2020 figures for the shipped examples, the Pakmor+2016
+  convergence results, and the Springel 2010 Kelvin-Helmholtz/Galilean-invariance and Santa Barbara results.
+- **Never** loosen a tolerance, edit a checker, or change reference outputs to make a test pass without asking.
+
+## 6. Documentation (update with every milestone, not at the end)
+
+- `documentation/04_config-options.md` and `documentation/05_parameterfile.md`. The build enforces these.
+  Mirror the changes into `docs/`, the GitHub Pages copy.
+- New page `documentation/12_moving_mesh.md` covering:
+  - the method
+  - usage
+  - the AREPO↔GADGET-4 option and parameter mapping
+  - deviations from AREPO
+  - test results with plots
+  - limitations
+- Extend the existing `README.md` with a short section and a link to the new page.
+- New `examples/<mesh-test>/` directories (Config.sh force-added, param.txt, create.py, check.py), added to
+  `make-examples.sh` and CI.
+- Keep AREPO's GPLv3 copyright headers on ported files; both codes are GPLv3. Note in each file which AREPO
+  file and commit it derives from.
+
+## 7. Working rules for the AI
+
+- **Session structure.** One milestone per session or PR. Start each session by reading `CLAUDE.md`, this
+  file and the progress log.
+- **Code style.** Follow GADGET-4's C++ conventions:
+  - classes that hold an MPI communicator
+  - `Mem.mymalloc*`/`Mem.myfree`
+  - `Terminate()` and `mpi_printf`
+  - `TIMER_START/STOP`, with new timer entries
+  - `.clang-format`
+  - Keep AREPO function names for traceability.
+- **Upstream friendliness.** Keep edits to upstream files minimal and behind `#ifdef <switch>`. Put new code
+  in new directories (e.g. `src/mesh/`, `src/hydro/`) so the nightly upstream merge stays conflict-free.
+- **Ambiguity.** Ask when a physics or algorithm choice is ambiguous. Log every intentional deviation from
+  AREPO, with the reason.
+- **Commits.** Commit only green states. Never commit to `master`. Never modify the AREPO checkout or the
+  reference outputs.
+
+## Progress log
+
+<!-- AI appends: date, milestone, what changed, test results, open issues, deviations from AREPO -->
+
+### 2026-11-10: M0 Environment and baselines
+
+**Machine.** Intel Core Ultra 7 265U: 12 cores of three speeds (2 fast with hyper-threading, 8 medium,
+2 slow), 14 hardware threads, 61 GB RAM. GCC 15.2, OpenMPI, Python 3.14, NumPy 2.3.5, h5py 3.15.1.
+No `python` executable (only `python3`), no LaTeX, no sudo.
+
+**Build set-up.**
+- GADGET-4: new `SYSTYPE="Ubuntu"` (`Makefile`, `Template-Makefile.systype`,
+  `buildsystem/Makefile.path.ubuntu`). `Makefile.systype` is git-ignored and sets `SYSTYPE` and
+  `FFTW3_DIR`. Always pass `PYTHON=python3` to `make`.
+- FFTW3 headers were missing (`libfftw3-dev` not installed). The package was extracted without sudo
+  into `~/mm-reference/local/fftw3`.
+- AREPO: working clone in `~/mm-reference/arepo-351aa81/arepo` with its own `Makefile.systype` and
+  NumPy-2 fixes in `examples/*/*.py` (`np.float` → `float`, `np.int` → `int`). The checkout in
+  `~/github/arepo` is unchanged. AREPO compiles with `-std=c11`, so GCC 15's C23 default is no problem.
+- `CLAUDE.md` holds the rules and the exact build and test commands.
+
+**AREPO reference runs** (`python3 ~/mm-reference/run_arepo_examples.py`; results in
+`~/mm-reference/arepo-351aa81/results.json`, run directories in `arepo/run/examples/`). Checkers were
+run with plots off, because the plots need LaTeX.
+
+| Example | MPI ranks | Run time [s] | Checker |
+|---------|-----------|--------------|---------|
+| `wave_1d` | 1 | 0.8 | pass |
+| `shocktube_1d` | 1 | 0.9 | pass |
+| `interacting_blastwaves_1d` | 1 | 7.0 | pass |
+| `mhd_shocktube_1d` | 1 | 2.0 | pass |
+| `polytrope_1d_spherical` | 1 | 1.2 | pass |
+| `alfven_wave_1d` | 1 | 0.8 | pass |
+| `gresho_2d` | 4 | 32 | pass |
+| `noh_2d` | 4 | 44 | pass |
+| `yee_2d` | 4 | 4.0 | pass |
+| `current_sheet_2d` | 4 | 1307 | pass |
+| `noh_3d` | 8 | 35 | pass |
+| `cosmo_box_gravity_only_3d` | 8 | 354 | pass |
+| `isolated_galaxy_collisionless_3d` | 8 | 1409 | pass |
+| `galaxy_merger_star_formation_3d` | 12 | 957 | pass |
+| `cosmo_box_star_formation_3d` | 8, then 12 | over 1800 | **not finished** |
+| `cosmo_zoom_gravity_only_3d` | | | not run (needs external ICs, gravity only) |
+
+- `cosmo_box_star_formation_3d` hit the 30-minute limit twice: at a = 0.87 on 8 ranks and at a = 0.62 on
+  12 ranks (more ranks are slower here because the extra ranks land on slow cores and hyper-threads).
+  Extrapolated run time on 8 ranks: about 35 minutes. The run directory now holds the partial 12-rank run.
+- `current_sheet_2d` (22 min) and `isolated_galaxy_collisionless_3d` (23 min) are close to the limit.
+- `galaxy_merger_star_formation_3d`: its `create.py` calls `make` without `PYTHON=python3`; the driver
+  now puts a `python` → `python3` link first in `PATH`.
+
+**GADGET-4 SPH baseline.**
+- All 8 examples build with plain `make` (checks on).
+- `G2-gassphere` (Evrard collapse, 4 ranks, 14 s, 16 snapshots): two runs are **bitwise identical**
+  (`~/mm-reference/compare_snapshots.py`). Baseline: `~/mm-reference/gadget4-sph-baseline/G2-gassphere/output_A`.
+- 2 ranks against 4 ranks differ by up to 4.3e-3 (normalised maximum difference). The regression test
+  must therefore always use 4 ranks.
+
+**Probe.** GADGET-4 SPH built with `ONEDIMS PERIODIC DOUBLEPRECISION=1` reads AREPO's `wave_1d`
+`IC.hdf5` unchanged and runs to the end on one rank. Domain decomposition and tree work with 1D point sets.
+
+**Open issues.** The reference for `cosmo_box_star_formation_3d` (see above).
+
+### 2026-11-10: M1 Design document (draft, waiting for review)
+
+- Wrote `documentation/moving_mesh_design.md` (18 sections; file, function and global mapping tables;
+  an answer to every item of §3).
+- **Correction to this plan:** AREPO builds the mesh once per sync point and uses it for two flux
+  half-steps. §3 said "twice per step" before; it is fixed now. Further corrections are in section 2 of
+  the design document (the mesh holds only active cells and their neighbours; the persistent
+  connectivity list `DC`; about 26k lines to port, not 22k).
+- Planned deviations from AREPO: design document, section 16 (5 items).
+- Decisions needed before M2: design document, section 17, and D1 to D8 above.
+- No solver code yet. Nothing in `src/` was changed.
+

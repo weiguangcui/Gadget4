@@ -203,6 +203,11 @@ include buildsystem/Makefile.comp.gcc
 include buildsystem/Makefile.path.bwforcluster
 endif
 
+ifeq ($(SYSTYPE),"Ubuntu")
+include buildsystem/Makefile.comp.gcc
+include buildsystem/Makefile.path.ubuntu
+endif
+
 
 ifndef LINKER
 LINKER = $(CPP)

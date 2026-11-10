@@ -1,0 +1,77 @@
+# GADGET-4 with AREPO's moving mesh: working notes
+
+This fork ports AREPO's moving Voronoi-mesh hydrodynamics into GADGET-4 as a compile-time
+alternative to SPH. Read these three files at the start of every session:
+
+1. this file (stable rules and commands)
+2. `TODO_proposed.md` (plan, milestones, progress log at the end)
+3. `documentation/moving_mesh_design.md` (design; decisions and deviations from AREPO)
+
+## Rules
+
+- Work on branch `moving-mesh`. **Never commit to `master`**; a GitHub Action merges upstream into it nightly.
+- AREPO reference source: `/home/weiguang/github/arepo` (public version, commit `351aa81`). Read-only.
+  Do not use any other AREPO variant on this machine (e.g. `~/github/arepo-TNG`).
+- One milestone per session. A milestone's gate must pass before the next one starts.
+- Keep edits to existing GADGET-4 files minimal and behind `#ifdef VORONOI`. New code goes into
+  `src/mesh/` and `src/hydro/`. With the switch off, output must equal the SPH baseline bit for bit.
+- Ported files keep AREPO's GPLv3 header and name their AREPO source file and commit.
+  Keep AREPO's function names.
+- GADGET-4 conventions: classes holding an MPI communicator (never `MPI_COMM_WORLD`),
+  `Mem.mymalloc*`, `Terminate()`, `mpi_printf()`, `TIMER_START/STOP`, `.clang-format`.
+- Never loosen a tolerance, edit a checker or change reference outputs to make a test pass. Ask.
+- Ask when a physics or algorithm choice is ambiguous. Log every intentional deviation from AREPO
+  in the design document (section 16).
+- Commit only states that build with plain `make` (never `make build`, which skips the checks).
+- `.gitignore` ignores `*.sh` and `*.hdf5`: `git add -f` new `examples/*/Config.sh`; write test
+  drivers in Python; never commit HDF5 files.
+- Update documentation with every milestone: `documentation/04_config-options.md` and
+  `05_parameterfile.md` (the build enforces them), mirrored into `docs/`.
+
+## Build
+
+`Makefile.systype` (git-ignored) selects the system. On this machine it contains:
+
+    SYSTYPE="Ubuntu"
+    FFTW3_DIR=/home/weiguang/mm-reference/local/fftw3
+
+Build an example (there is no `python` on this machine, only `python3`):
+
+    make -j 8 PYTHON=python3 DIR=examples/G2-gassphere
+
+`make` fails unless
+- the first `#include` of every source file is `gadgetconfig.h`,
+- every macro used in code is listed in `Template-Config.sh` or `defines_extra`,
+- every option in `Template-Config.sh` is documented in `documentation/04_config-options.md`,
+- every `add_param` parameter is documented in `documentation/05_parameterfile.md`.
+
+## Reference data (outside the repository): `~/mm-reference/`
+
+| Path | Content |
+|------|---------|
+| `arepo-351aa81/arepo/` | clone of AREPO with `Makefile.systype` and NumPy-2 fixes in `examples/*/*.py` |
+| `arepo-351aa81/arepo/run/examples/<test>/` | AREPO reference run of each example (snapshots, logs) |
+| `arepo-351aa81/results.json` | pass/fail and timings of the AREPO reference runs |
+| `run_arepo_examples.py` | driver: `create.py` → `make` → run → `check.py` for AREPO; `--check-only` re-checks |
+| `compare_snapshots.py` | compares two snapshot directories dataset by dataset, matched by particle ID |
+| `gadget4-sph-baseline/G2-gassphere/output_A` | SPH regression baseline (4 MPI ranks) |
+| `local/fftw3/` | FFTW3 headers and link libraries (the system lacks `libfftw3-dev`) |
+
+## Tests
+
+AREPO reference suite (plots are off; the checkers' plots need LaTeX, which is not installed):
+
+    python3 ~/mm-reference/run_arepo_examples.py [test ...]
+    python3 ~/mm-reference/run_arepo_examples.py --check-only
+
+SPH regression (must stay bitwise identical with the mesh switch off):
+
+    make -j 8 PYTHON=python3 DIR=examples/G2-gassphere
+    cd ~/mm-reference/gadget4-sph-baseline/G2-gassphere
+    cp /home/weiguang/github/Gadget4/examples/G2-gassphere/Gadget4 . && rm -rf output
+    mpiexec -np 4 ./Gadget4 param.txt > log_test.txt
+    python3 ../../compare_snapshots.py output_A output      # expects "bitwise identical"
+
+Limits: at most 30 minutes per test. The machine has 12 cores of three speeds (14 hardware threads);
+use at most 8 MPI ranks for timing-critical runs (12 ranks were slower than 8 for the cosmological box).
+AREPO's 1D mesh code runs on one MPI rank only.

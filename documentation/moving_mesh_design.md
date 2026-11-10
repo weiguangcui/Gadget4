@@ -1,0 +1,593 @@
+Moving-mesh hydrodynamics in GADGET-4: design
+=============================================
+
+Status: **draft for review (milestone M1)**. No solver code exists yet. Items marked
+**DECISION** need the user's confirmation before M2 starts.
+
+Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
+File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
+
+
+1. Summary
+==========
+
+AREPO and GADGET-4 share an ancestor, and much of what the mesh needs already exists in GADGET-4 in
+nearly the same form:
+
+| Needed by the mesh                         | GADGET-4 already has it?                                   |
+|--------------------------------------------|------------------------------------------------------------|
+| KDK main loop with sync points             | yes, same order of operations as AREPO (section 4)          |
+| separate hydro and gravity time bins       | yes (`TimeBinsHydro`, `TimeBinsGravity`)                    |
+| gravity half-kicks, hierarchical gravity   | yes, same structure as AREPO's `do_gravity_hydro.c`         |
+| drift factors and cosmological factors     | yes (`Driftfac`, `All.cf_*`)                                |
+| neighbour tree with velocity bounds        | yes (`ngbtree`: `vmin/vmax`, `MaxCsnd`, node drift)         |
+| tree-based timestep criterion              | yes, same algorithm, but written against SPH fields         |
+| export/import tree walks                   | yes (`generic_comm`, used by FoF and SUBFIND)               |
+| particle creation with new IDs             | yes (star formation, `All.MaxID`)                           |
+| Voronoi/Delaunay mesh, exact predicates    | **no**                                                      |
+| finite-volume solver, Riemann solvers      | **no**                                                      |
+| gradients, mesh motion, (de)refinement     | **no**                                                      |
+| ghost-cell halo exchange                   | **no**                                                      |
+| reflective and inflow/outflow boundaries   | **no**                                                      |
+| conserved-variable cell state              | **no** (`SphP` is entropy-based)                            |
+
+The design therefore keeps GADGET-4's main loop, time bins, gravity, domain decomposition, I/O and
+restart, and adds the mesh and the finite-volume solver as a new solver class that takes the place
+of the `sph` class when the master switch is on.
+
+This answers the "only implement if different" items of decision D2:
+
+| D2 item                  | Different? | What is reused                         | What is new                                              |
+|--------------------------|------------|----------------------------------------|----------------------------------------------------------|
+| time integration         | partly     | sync-point loop, time bins, gravity KDK | two flux half-steps per step (Heun scheme, section 4)     |
+| `TREE_BASED_TIMESTEPS`   | no         | GADGET-4's tree walk (section 9)        | cell size and fluid velocity fed into it                  |
+| local time bins          | no         | `TimeBinsHydro`                         | partial mesh of active cells (ported with the mesh)       |
+| periodic box             | partly     | integer positions wrap for storage      | explicit periodic image points in the ghost search        |
+| self-gravity             | partly     | whole gravity solver                    | momentum/energy update in kicks, cell softening           |
+| comoving integration     | partly     | `Driftfac`, `All.cf_*`                  | AREPO's scale-factor terms inside the flux code           |
+| refinement/derefinement  | yes        | particle spawning pattern, `All.MaxID`  | everything else                                           |
+
+
+2. Corrections to the plan found during M0/M1
+=============================================
+
+- **The mesh is built once per sync point, not twice.** `TODO_proposed.md` section 3 said AREPO builds
+  the mesh twice per step. That was wrong. Each mesh is *used* twice: for the second flux half-step
+  that closes the previous step and for the first flux half-step that opens the next one
+  (`main/run.c`). The flux is applied with weight 1/2 each time (`fac *= 0.5` in
+  `hydro/finite_volume_solver.c`).
+- **The mesh only contains active cells and their neighbours** (`voronoi_get_local_particles`,
+  `create_mesh` in `mesh/voronoi/voronoi.c`). This is what makes local time-stepping cheap.
+- **AREPO keeps a persistent connectivity list `DC`** between meshes (`voronoi_dynamic_update.c`,
+  1037 lines, always on). Gradients, refinement and the first pass of `create_mesh` use it, and
+  `domain/domain_DC_update.c` (699 lines) repairs it after particles change task. See section 6.3.
+- **`utils/predicates.c` (4292 lines)** and `utils/mpz_extension.c` belong to the port as well. The
+  total to port is about 26k lines, not 22k.
+- **AREPO's 1D and 2D codes are separate files** with their own gradient routine
+  (`voronoi_gradients_onedims.c`), so 1D tests validate the solver and the loop, not the 3D mesh.
+- **The checkers' plots need LaTeX**, which is not installed. Pass/fail is therefore taken with
+  plots off, as in AREPO's own `test.sh` default.
+
+
+3. Code layout
+==============
+
+3.1 Master switch
+-----------------
+
+**DECISION 1.** The compile-time option is called `VORONOI`.
+
+With `VORONOI` on, compile-time consistency checks (`#error` in `data/constants.h`, next to the existing
+ones) stop the build unless:
+
+- `PERIODIC` is set. The integer-position box then *is* the mesh box, as in AREPO where `BoxSize`
+  always bounds the mesh. Open or reflecting hydro boundaries come from `REFLECTIVE_X/Y/Z`.
+- `DOUBLEPRECISION=1` is set (64-bit integer positions).
+- `LEAN`, `PRESSURE_ENTROPY_SPH`, `TIMEDEP_ART_VISC`, `IMPROVED_VELOCITY_GRADIENTS` and the SPH
+  kernel options are **not** set.
+- `RANDOMIZE_DOMAINCENTER` is not set. It shifts all integer positions by a random vector at every
+  domain decomposition; cell centres of mass and reflective walls would have to follow. This can be
+  lifted later.
+
+With `VORONOI` off, no line of today's GADGET-4 changes behaviour. Every edit to an existing file
+sits behind `#ifdef VORONOI`.
+
+3.2 New directories and files
+-----------------------------
+
+New code lives in `src/mesh/` and `src/hydro/`, mirroring AREPO so that each file can be diffed
+against its origin. Each ported file keeps AREPO's GPLv3 header and names its AREPO source file and
+commit.
+
+| AREPO file (`src/`)                          | GADGET-4 file (`src/`)                    | Milestone |
+|----------------------------------------------|-------------------------------------------|-----------|
+| `mesh/mesh.h`, `mesh/voronoi/voronoi.h`      | `mesh/mesh.h`, `mesh/voronoi/voronoi.h`   | M2        |
+| `main/allvars.h` (cell struct, `grad_data`)  | `data/cell_data.h`                        | M2        |
+| `hydro/finite_volume_solver.c`               | `hydro/finite_volume_solver.cc`           | M3        |
+| `hydro/riemann.c`, `riemann_hllc.c`          | `hydro/riemann.cc`, `riemann_hllc.cc`     | M3        |
+| `hydro/gradients.c`                          | `hydro/gradients.cc`                      | M3        |
+| `hydro/update_primitive_variables.c`         | `hydro/update_primitive_variables.cc`     | M3        |
+| `mesh/voronoi/voronoi_1d.c`                  | `mesh/voronoi/voronoi_1d.cc`              | M3        |
+| `mesh/voronoi/voronoi_gradients_onedims.c`   | `mesh/voronoi/voronoi_gradients_onedims.cc` | M3      |
+| `mesh/set_vertex_velocities.c`               | `mesh/set_vertex_velocities.cc`           | M3        |
+| `mesh/voronoi/voronoi.c`                     | `mesh/voronoi/voronoi.cc`                 | M3/M4     |
+| `mesh/voronoi/voronoi_exchange.c`            | `mesh/voronoi/voronoi_exchange.cc`        | M3/M4     |
+| `mesh/voronoi/voronoi_2d.c`, `voronoi_3d.c`  | `mesh/voronoi/voronoi_2d.cc`, `voronoi_3d.cc` | M4    |
+| `utils/predicates.c`, `utils/mpz_extension.c`| `mesh/voronoi/predicates.cc`, `mpz_extension.cc` | M4 |
+| `mesh/voronoi/voronoi_ghost_search.c`        | `mesh/voronoi/voronoi_ghost_search.cc`    | M4        |
+| `mesh/voronoi/voronoi_dynamic_update.c`      | `mesh/voronoi/voronoi_dynamic_update.cc`  | M4        |
+| `mesh/voronoi/voronoi_check.c`               | `mesh/voronoi/voronoi_check.cc`           | M4        |
+| `mesh/voronoi/voronoi_gradients_lsf.c`       | `mesh/voronoi/voronoi_gradients_lsf.cc`   | M5        |
+| `time_integration/timestep.c` (hydro part)   | hooks in `time_integration/timestep.cc`   | M3/M5     |
+| `time_integration/do_gravity_hydro.c`        | hooks in `time_integration/kicks.cc`      | M6        |
+| `mesh/refinement.c`, `criterion_*.c`         | `mesh/refinement.cc`, `criterion_*.cc`    | M7        |
+| `mesh/voronoi/voronoi_refinement.c`, `voronoi_derefinement.c` | same names, `.cc`        | M7        |
+| `domain/domain_DC_update.c`                  | not ported at first (section 6.3)         | M12?      |
+| `mesh/voronoi/voronoi_1d_spherical.c`        | not ported (D2: later)                    | M11       |
+| `hydro/mhd.c`, `riemann_hlld.c`, `scalars.c` | not ported (D2: later)                    | M11       |
+| `mesh/voronoi/voronoi_utils.c`               | not ported (slicing utilities, unused by the solver) | - |
+| gravity, domain, io, fof, subfind, ngbtree, mpi_utils, init | not ported: GADGET-4's own modules are used | - |
+
+3.3 The solver class
+--------------------
+
+GADGET-4's SPH solver is `class sph : public ngbtree`, instantiated in `main/simulation.h` as
+`sph NgbTree;`. The mesh solver follows the same pattern:
+
+    class voronoi : public sph      // src/mesh/mesh.h
+    {
+      tessellation Mesh, DeRefMesh;   // AREPO globals become members
+      connection *DC; ...
+      void create_mesh(void);         // AREPO function names are kept
+      void compute_interface_fluxes(tessellation *T);
+      ...
+    };
+
+and `simulation.h` gets
+
+    #ifdef VORONOI
+      voronoi NgbTree;
+    #else
+      sph NgbTree;
+    #endif
+
+Deriving from `sph` (with its SPH-only members compiled out under `VORONOI`) keeps
+`NgbTree.tree_based_timesteps()`, `treebuild`, `update_velocities` and every existing call site in
+`run.cc`, `init.cc`, `fof` and `subfind` unchanged. **DECISION 2:** keep the instance name `NgbTree`
+(smallest diff), or rename it for mesh builds?
+
+3.4 Globals
+-----------
+
+| AREPO global                         | GADGET-4 equivalent                                             |
+|--------------------------------------|-----------------------------------------------------------------|
+| `P[i]`, `SphP[i]`                    | `Tp->P[i]`, `Tp->SphP[i]` (`Tp` is the `simparticles` pointer of the tree) |
+| `P[i].Pos[]` (double)                | `Tp->intpos_to_pos(P[i].IntPos, pos)`; see section 5            |
+| `P[i].Mass`, `P[i].Type`             | `P[i].getMass()/setMass()`, `P[i].getType()`                    |
+| `NumGas`, `NumPart`, `All.TotNumGas` | `Tp->NumGas`, `Tp->NumPart`, `Tp->TotNumGas`                    |
+| `Mesh`, `DeRefMesh`, `DC`, `Nvc`, ...| members of `voronoi`                                            |
+| `All.*` parameters                   | `All.*` (new mesh parameters are added to `global_data_all_processes`) |
+| `All.cf_atime`, `cf_hubble_a`, ...   | `All.cf_atime`, `All.cf_hubble_a`, ... (same names exist)       |
+| `ThisTask`, `NTask`                  | `D->ThisTask`, `D->NTask` (the domain's communicator)           |
+| `MPI_COMM_WORLD`                     | `D->Communicator`                                               |
+| `TimeBinsHydro`, `TimeBinSynchronized` | `Tp->TimeBinsHydro`, `Tp->TimeBinSynchronized`                |
+| `Ngb_Nodes`, `Ngb_Marker`, `DomainTask` | `get_nodep()`, a marker array in `voronoi`, `D->TaskOfLeaf`  |
+| `boxSize_X/Y/Z`                      | `All.BoxSize` (with `LONG_X_BITS` etc. taken into account)      |
+| `mymalloc_movable`, `myrealloc_movable`, `myfree` | `Mem.mymalloc_movable`, `Mem.myrealloc_movable`, `Mem.myfree` |
+| `terminate()`, `mpi_printf()`        | `Terminate()`, `D->mpi_printf()`                                |
+| `TIMER_START(CPU_MESH)` ...          | `TIMER_START(CPU_MESH)` with new entries in `logs/timer.h`      |
+| `get_drift_factor()` ...             | `Driftfac.get_drift_factor()` ...                               |
+| `drift_particle(i, t)`               | `Tp->drift_particle(&P[i], &SphP[i], t)`                        |
+| `generic_comm_helpers2.h` kernels    | subclasses of `generic_comm<>` (`mpi_utils/generic_comm.h`)     |
+| `sumup_large_ints`, `MPI_Sendrecv`   | `sumup_large_ints(..., Communicator)`, `myMPI_Sendrecv`         |
+
+Porting convention: at the top of each ported function, `particle_data *P = Tp->P;` and
+`sph_particle_data *SphP = Tp->SphP;` are declared so that the body stays line-comparable with AREPO.
+
+
+4. Main loop
+============
+
+AREPO's `run()` and GADGET-4's `sim::run()` perform the same sequence, only split at a different
+point of the cycle. GADGET-4's two SPH slots map onto AREPO's two flux half-steps:
+
+| Step in `sim::run()` (`main/run.cc`)            | SPH today                         | With `VORONOI` (AREPO function names)                      |
+|--------------------------------------------------|-----------------------------------|------------------------------------------------------------|
+| `find_next_sync_point`, `mark_active_timebins`, `make_list_of_active_particles` | unchanged | unchanged (active cells are drifted here)           |
+| domain decomposition branch                      | tree free, drift all, decompose, tree build | same, plus reset of the connectivity `DC` (section 6.3) |
+| `NgbTree.compute_densities()`, `update_maxhsml()`| density loop                      | `create_mesh()`, `mesh_setup_exchange()`                   |
+| `do_hydro_step_second_half()`                    | SPH forces, half kick             | `exchange_primitive_variables_and_gradients()`, `compute_interface_fluxes()` (weight 1/2), `update_primitive_variables()` |
+| `do_gravity_step_second_half()`                  | gravity half kick                 | unchanged, plus momentum/energy update for cells (section 10) |
+| `calculate_non_standard_physics_end_of_step()`   | cooling, star formation           | same hooks, acting on cell energy (section 13)             |
+| statistics, snapshot, end-of-run test            | unchanged                         | unchanged                                                  |
+| `find_timesteps_and_do_gravity_step_first_half()`| gravity time bins, half kick      | unchanged, plus momentum/energy update for cells           |
+| `find_hydro_timesteps()`                         | tree-based + Courant              | tree-based + AREPO's `get_timestep_hydro` (section 9)      |
+| `do_hydro_step_first_half()`                     | SPH forces, half kick             | `exchange_primitive_variables()`, `calculate_gradients()`, `set_vertex_velocities()`, `update_velocities()`, `exchange_primitive_variables_and_gradients()`, `compute_interface_fluxes()` (weight 1/2), `do_derefinements_and_refinements()`, `free_mesh()` |
+| `NgbTree.update_velocities()`                    | node velocity bounds              | same, using vertex velocities                              |
+
+Differences in order that need care:
+
+- **Hydro timestep before or after the gravity kick.** AREPO finds hydro timesteps first
+  (`find_timesteps_without_gravity`), then gravity timesteps, then limits the hydro bin by the
+  gravity bin (`update_timesteps_from_gravity`). GADGET-4 does gravity first and limits the hydro bin
+  inside `assign_hydro_timesteps`. The result (hydro bin ≤ gravity bin) is the same. Without
+  `HIERARCHICAL_GRAVITY`, AREPO additionally forces a cell's gravity bin down to its hydro bin, so
+  both are equal; GADGET-4 does not. **DECISION 3:** add this limit for cells under `VORONOI`
+  (recommended, faithful to AREPO; needs the hydro timestep to be evaluated before the gravity bin is
+  assigned), or accept gravity bin ≥ hydro bin for cells as GADGET-4's SPH does?
+- **Start-up.** AREPO's setup block before the loop (mesh, primitive variables, gradients, vertex
+  velocities) is covered by GADGET-4's `init()` plus the first pass through the loop, because
+  GADGET-4 starts its loop at the "second half" position. `init.cc` needs a mesh branch
+  (section 12).
+- **`VORONOI_STATIC_MESH`.** The mesh is built once and kept; `free_mesh()` and the per-step
+  `create_mesh()` are skipped, as in AREPO.
+
+
+5. Coordinates
+==============
+
+GADGET-4 stores positions as integers (`IntPos`), AREPO as doubles in `[0, BoxSize)`.
+
+**Rule.** The mesh code works in AREPO's double coordinates. Conversion happens at exactly two
+places:
+
+1. When a cell enters the tessellation (`voronoi_get_local_particles`,
+   `voronoi_get_connected_particles`, ghost search): `x = intpos_to_pos(IntPos)`, plus the image
+   shift (section 6.2). From there on, `point.x/y/z`, AREPO's mapping to `[1,2)`
+   (`set_integers_for_point`, `USEDBITS 52`) and the exact GMP predicates are unchanged.
+2. When positions are updated (drift, refinement, derefinement): displacements are converted with
+   `pos_to_signedintpos` and added to `IntPos`.
+
+Consequences:
+
+- `voronoi_3d.cc`, `voronoi_2d.cc` and `predicates.cc` are ported without algorithmic change.
+- A 64-bit `IntPos` has more resolution than a double, so the conversion rounds. It is
+  deterministic, and every task derives a cell's coordinates from the same `IntPos`, so all tasks
+  see identical point coordinates. This is required for a consistent mesh across task boundaries.
+- `SphP.Center` (centre of mass) stays a double triple as in AREPO.
+- GMP is added to the build: `GMP_INCL`/`GMP_LIBS` in `Makefile` and `buildsystem/Makefile.path.*`,
+  linked only when `VORONOI` is set and the run is not 1D.
+
+
+6. Communication
+================
+
+The mesh code does **not** use GADGET-4's shared-memory tree fetch (`tree_fetch_foreign_nodes`).
+All mesh communication is explicit MPI between the compute ranks on the domain's communicator.
+Listener ranks of multi-node runs are not part of that communicator and are not involved.
+
+6.1 Halo exchange
+-----------------
+
+`mesh_setup_exchange`, `exchange_primitive_variables[_and_gradients]`, `apply_flux_list`,
+`apply_area_list` and the refinement/derefinement lists are ported as they are: build send lists
+per task, `MPI_Alltoall` the counts, then pairwise `MPI_Sendrecv`. GADGET-4's `myMPI_Alltoall` and
+`myMPI_Sendrecv` replace the raw calls.
+
+6.2 Ghost search
+----------------
+
+AREPO's `voronoi_ghost_search` is an export/import tree walk on the neighbour tree
+(`generic_comm_helpers2.h`). GADGET-4's `generic_comm<>` template is the same mechanism (see
+`fof/fof_nearest.cc`), so the search becomes a `generic_comm` subclass operating on `NgbTree`.
+Points found on other tasks are collected in `DP_Buffer` and returned by a separate pairwise
+exchange (`voronoi_pick_up_additional_DP_points`), as in AREPO.
+
+Two things differ from AREPO and are the delicate part of M4:
+
+- **Tree geometry.** GADGET-4's tree nodes are described by integer centres and levels, and
+  `ngbnode` carries `center_offset_min/max` bounds. The node-opening test of
+  `ngb_treefind_ghost_search` is rewritten against these.
+- **Periodic images.** AREPO loops over shifted copies of the search centre and creates image
+  points at `Pos ± BoxSize`. GADGET-4's integer arithmetic returns the nearest periodic image
+  automatically. The port computes, for every hit, the image shift
+  `k = round((x_search − x_cell)/BoxSize) ∈ {−1,0,1}` per axis, sets `image_flags` from it exactly
+  as AREPO does, and places the point at `x_cell + k·BoxSize`. AREPO's bookkeeping that prevents
+  inserting the same image twice (`ListExports`, `image_bits`) is kept.
+- **Reflective boundaries** (`REFLECTIVE_X/Y/Z`) need mirrored search centres (`−x`, `2L − x`) and
+  mirrored image points, as in AREPO. The tree walk is then done without periodic wrapping along
+  that axis. This is new functionality in GADGET-4's tree walk and is confined to the ghost search.
+
+6.3 Connectivity across domain decompositions
+---------------------------------------------
+
+AREPO's connection list `DC` stores, for each cell, its neighbours as `(task, index, ID)`. After a
+domain decomposition these references are stale, and AREPO repairs them
+(`domain_exchange_and_update_DC`). GADGET-4's domain decomposition also re-sorts particles locally,
+and has no hook for this.
+
+**DECISION 4 (proposed deviation).** At every domain decomposition the connectivity is dropped
+(`Nvc = 0`, all `first_connection = −1`). The next `create_mesh()` then starts from the active cells
+alone and finds all neighbours by ghost search. This is exactly AREPO's own path at start-up
+(`voronoi_init_connectivity`, then `voronoi_get_local_particles`), and
+`voronoi_get_connected_particles` already copes with cells that have no stored connections.
+
+- The resulting mesh is identical; a Delaunay tessellation is unique.
+- Cost: more ghost-search iterations on steps with a domain decomposition. These are the steps
+  where most cells are active anyway.
+- Between domain decompositions, particle indices are stable in GADGET-4, so the list stays valid.
+- If M12 shows this to be expensive, `domain_DC_update.c` is ported then.
+
+
+7. Cell state
+=============
+
+**Rule.** With `VORONOI`, `struct sph_particle_data` is replaced by a cell structure with AREPO's
+fields. `data/sph_particle_data.h` becomes
+
+    #ifdef VORONOI
+    #include "../data/cell_data.h"
+    #else
+    ... today's content ...
+    #endif
+
+The type name stays `sph_particle_data`, so domain exchange, restart files, memory allocation,
+sorting and `debug_md5`, which treat `SphP` as opaque bytes, need no change.
+
+`cell_data.h` contains (names as in AREPO's `main/allvars.h`):
+
+- conserved: `Energy`, `Momentum[3]`, `Volume`, `OldMass`; mass stays in `P[i].Mass`
+- primitive: `Density`, `Pressure`, `Utherm`; fluid velocity stays in `P[i].Vel`
+- mesh: `Center[3]`, `VelVertex[3]`, `MaxDelaunayRadius`, `Hsml` (ghost search radius),
+  `SurfaceArea`, `ActiveArea`, `MaxFaceAngle`, `first_connection`, `last_connection`
+- gradients: `struct grad_data Grad`
+- time-stepping: `CurrentMaxTiStep`, `Csnd`, `TimeLastPrimUpdate`
+- refinement: `MinimumEdgeDistance`, `SepVector[3]`, `MinNgbVolume`
+- physics: `Ne`, `Sfr`, `Metallicity`, `MassMetallicity`, `CoolHeat` (as today)
+- `FullGravAccel[3]` under `HIERARCHICAL_GRAVITY` (as today)
+
+It also provides the small set of accessors that generic GADGET-4 code calls on `SphP`
+(`get_sound_speed()`, `get_Hsml()`, `get_pressure()`, `set_thermodynamic_variables()`), with
+cell semantics.
+
+`sph_particle_data_hydrocore`, the part GADGET-4 ships to other tasks for tree walks, holds for
+cells: `Hsml` (set to the cell radius), `VelPred[3]` (a copy of the fluid velocity) and `Csnd`. These
+are what the tree-based timestep walk needs (section 9).
+
+Files outside `src/mesh` and `src/hydro` that touch SPH-specific fields and need an `#ifdef VORONOI`
+branch:
+
+| File                                   | What changes                                                        |
+|----------------------------------------|---------------------------------------------------------------------|
+| `data/sph_particle_data.h`             | include switch (above)                                              |
+| `data/simparticles.h`                  | `get_utherm_from_entropy`, `set_entropy_from_utherm`, `get_Csnd`, `get_DtHsml` get cell versions |
+| `time_integration/predict.cc`          | drift with `VelVertex`, no SPH prediction (section 8)               |
+| `time_integration/kicks.cc`            | hydro half-steps call the mesh solver; gravity kicks update cells   |
+| `time_integration/timestep.cc`         | `get_timestep_hydro` for cells                                      |
+| `time_integration/timestep_treebased.cc` | minimum distance from cell radius (section 9)                     |
+| `ngbtree/ngbtree_build.cc`             | node velocity bounds from `VelVertex`                               |
+| `main/run.cc`, `main/init.cc`, `main/simulation.h`, `main/begrun.cc` | loop hooks, start-up, solver instance, parameters |
+| `sph/sph.h`                            | SPH-only members compiled out                                       |
+| `io/snap_io.cc`                        | cell fields in and out (section 12)                                 |
+| `cooling_sfr/*.cc`                     | act on `Utherm`/`Energy` instead of entropy (section 13)            |
+| `logs/logs.cc`                         | energy statistics from `Utherm`                                     |
+| `fof/fof.cc`, `subfind/subfind*.cc`    | gas properties from cell fields (section 13)                        |
+| `gravtree/gravtree_build.cc`           | adaptive softening from cell radius                                 |
+| `data/lcparticles.h`, `lightcone/*`    | gas on light-cones (section 13)                                     |
+| `data/allvars.h`, `data/allvars.cc`    | new parameters                                                      |
+| `data/constants.h`, `data/dtypes.h`    | `NUMDIMS` for mesh builds, `MySingle` type                          |
+| `Makefile`, `Template-Config.sh`, `defines_extra`, `documentation/04*`, `05*` | build and documentation checks      |
+
+
+8. Drift and the neighbour tree
+===============================
+
+- `simparticles::drift_particle` for type 0 under `VORONOI`: `IntPos += VelVertex · dt_drift`; no
+  velocity, entropy or smoothing-length prediction. The fluid velocity `P.Vel` changes only at sync
+  points through the conserved variables, as in AREPO.
+- Reflective walls for collisionless particles (AREPO's `drift_particle`) are added with
+  `REFLECTIVE_*`.
+- `ngbtree` node bounds: `vmin/vmax` are built from `VelVertex` instead of `P.Vel`
+  (`ngbtree_build.cc`, `update_velocities`), so node drift stays conservative. `MaxHsml` holds the
+  ghost-search radius bound; `MaxDtHsml` is zero.
+- Light-cone crossing tests use the drift velocity, hence `VelVertex` for cells. Until M10,
+  `LIGHTCONE` together with `VORONOI` is a build error.
+
+
+9. Timesteps
+============
+
+- `simparticles::get_timestep_hydro` gets a cell branch that is AREPO's `get_timestep_hydro`:
+  `dt = CourantFac · R_cell / c_s` (with `|v|` added to `c_s` for a static mesh), limited by
+  `CurrentMaxTiStep`, then the comoving and `MaxSizeTimestep` limits GADGET-4 already applies.
+- **Tree-based criterion.** GADGET-4's `sph::tree_based_timesteps` and AREPO's
+  `tree_based_timesteps` are the same algorithm: a tree walk that limits `CurrentMaxTiStep` by
+  `distance / v_signal` to every other cell. GADGET-4's version reads `Csnd`, `VelPred` and uses
+  `2·Hsml` as the minimum distance. With the cell hydro-core of section 7 it runs unchanged; only the
+  minimum distance becomes the cell radius. So nothing is ported here. AREPO makes this criterion
+  optional (`TREE_BASED_TIMESTEPS`); in GADGET-4 it is always on. **DECISION 5:** add
+  `TREE_BASED_TIMESTEPS` as an option under `VORONOI` so that examples configured without it (the
+  1D tests) behave exactly as in AREPO (recommended), or keep it always on?
+- `FORCE_EQUAL_TIMESTEPS` exists in GADGET-4 with the same meaning (`find_global_timesteps`).
+- Face timestep: `face_timestep()` is ported unchanged; it only needs the two cells' time bins and
+  `All.Ti_Current`.
+
+
+10. Gravity coupling
+====================
+
+GADGET-4's gravity solver is used as it is; cells are ordinary particles of type 0 with mass
+`P.Mass` at position `IntPos`.
+
+- **Kicks.** In `kicks.cc`, every place that does `P.Vel += GravAccel · dt` (and the `GravPM`
+  equivalents) calls a small `kick_particle()` under `VORONOI` that reproduces AREPO's: subtract the
+  kinetic energy from `Energy`, kick `Vel`, add `Mass · dv` to `Momentum`, add the new kinetic
+  energy. The SPH `VelPred` bookkeeping in those places is compiled out.
+- **Softening.** `ADAPTIVE_HYDRO_SOFTENING` takes the cell radius `(3V/4π)^{1/3}` (2D:
+  `(V/π)^{1/2}`) times `GasSoftFactor`, in place of the SPH smoothing length.
+- **`HIERARCHICAL_GRAVITY`, FMM, `PMGRID`.** No change is expected: they only need mass, position
+  and the kick hook. They are tested in M6, not assumed.
+- **`CELL_CENTER_GRAVITY`** (AREPO: use the geometric centre for gravity) is not ported at first.
+- **Open gravity in a periodic mesh box** (AREPO's `GRAVITY_NOT_PERIODIC`). GADGET-4 has no such
+  mode: with `PERIODIC` its gravity is periodic, and its non-periodic mode relies on all particles
+  lying within half the integer range so that nearest-image differences are true differences. A
+  gas-filled periodic box violates that. **Open problem, needed only for M9**
+  (`galaxy_merger_star_formation_3d`). Proposed route: give the mesh box half the integer range per
+  dimension under a new option, so that non-periodic gravity sees true distances while the mesh
+  code applies its own periodic or reflective images. To be designed in detail before M9.
+
+
+11. Boundaries, dimensions, vacuum
+==================================
+
+- **Periodic.** Default. Storage wraps through integer overflow; the mesh gets explicit images
+  (section 6.2).
+- **Reflective / inflow-outflow** (`REFLECTIVE_X/Y/Z = 1 / 2`). Ported from AREPO: mirrored ghost
+  points, `face_boundary_check`, `correct_for_reflective_boundaries` in the gradients, outflow
+  flags. New option names are added to `Template-Config.sh` with AREPO's names.
+- **`TWODIMS`, `ONEDIMS`.** GADGET-4 defines `NUMDIMS` from these for the SPH kernels only. Under
+  `VORONOI` they select `voronoi_2d.cc` / `voronoi_1d.cc`. Particles keep `z = 0` (and `y = 0`);
+  the domain decomposition and tree work on such sets unchanged (confirmed in M1 with an SPH `ONEDIMS`
+  run of AREPO's `wave_1d` initial conditions on one rank). Gravity is
+  not supported in 1D/2D mesh runs, as in the AREPO examples. `ONEDIMS` runs require a single MPI
+  rank, as in AREPO.
+- **Stretched boxes.** AREPO's `LONG_X/Y/Z` accept any factor; GADGET-4's `LONG_X_BITS` only powers
+  of two. No AREPO example uses them. Under `VORONOI`, GADGET-4's `LONG_*_BITS` semantics apply;
+  AREPO's `LONG_*` are not provided.
+- **Vacuum.** Isolated systems need background cells. Initial conditions must provide them; an
+  `ADDBACKGROUNDGRID` port is in the "later" list.
+
+
+12. Start-up, I/O, restart
+==========================
+
+- **Start-up** (`init.cc` under `VORONOI`, following AREPO's `init/init.c`): read `InternalEnergy`
+  into `Utherm`; initial search radius from the tree as today's `setup_smoothinglengths` does, but
+  without the SPH density loop (`MaxDelaunayRadius = Hsml` guess); `create_mesh()`;
+  `READ_MASS_AS_DENSITY_IN_INPUT` (`Mass *= Volume`); `MinimumDensityOnStartUp`; conserved
+  variables from primitive ones (`Energy = m·a²·u + ½·m·v²`); `update_primitive_variables()`;
+  `free_mesh()`.
+- **Snapshots** (`snap_io.cc`). Existing fields keep their names. `InternalEnergy` maps to
+  `Utherm`, `Density` to the cell density. `SmoothingLength`, `Entropy` and other SPH-only fields
+  are not written. New fields with AREPO's dataset names and option names: `CenterOfMass`
+  (`OUTPUT_CENTER_OF_MASS`), `Volume` (`OUTPUT_VOLUME`), `PressureGradient`, `DensityGradient`,
+  `VelocityGradient`, `VertexVelocity`, `SurfaceArea`, `MaxFaceAngle`, `Pressure`, `SoundSpeed`,
+  `TimebinHydro`, ... AREPO's checkers read `Coordinates`, `Velocities`, `Masses`, `Density`,
+  `InternalEnergy`, `CenterOfMass`, `PressureGradient`, `Acceleration` and the header fields
+  `NumPart_Total`, `BoxSize`, `Time`; all of these will be present.
+- **Reading AREPO-style ICs.** AREPO's `create.py` scripts write HDF5 ICs with the classic header.
+  GADGET-4's reader accepts HDF5 ICs with `NumPart_ThisFile`, `NumPart_Total`, `MassTable`, `Time`,
+  `BoxSize`. Confirmed in M1 for `wave_1d` (GADGET-4 read AREPO's `IC.hdf5` unchanged); the other
+  examples are verified as they come up, and any gap is closed in the translator, not in the
+  checkers.
+- **Restart.** `SphP` is dumped as bytes, so cell state is saved automatically. The mesh itself is
+  not saved; after a restart it is rebuilt, and the connectivity starts empty (section 6.3).
+  The static-mesh case rebuilds the mesh once after restart, as AREPO does.
+- **IDs for new cells** come from `All.MaxID`, as GADGET-4's star formation does, and respect the
+  configured ID width.
+
+
+13. Other modules
+=================
+
+- **Cooling and star formation (D3).** `cooling_sfr` calls `get_utherm_from_entropy`,
+  `set_entropy_from_utherm` and sets `DtEntropy`. Under `VORONOI` these become: read `Utherm`;
+  write `Utherm` and adjust `Energy` by `m·a²·Δu`, as AREPO's `cooling.c` does. Star formation
+  converts or spawns star particles with GADGET-4's existing code; a cell that is converted is
+  removed from the gas list, and its volume is taken over by neighbours at the next mesh build
+  (AREPO's default without `SFR_KEEP_CELLS`). Done in M9.
+- **FoF / SUBFIND.** They use gas `Density`, `Sfr`, thermal energy and `Hsml`. These read the cell
+  fields under `VORONOI`. Done in M10.
+- **Light-cones, merger trees.** Light-cones: see section 8. Merger trees rely on stable IDs;
+  refinement creates new IDs and derefinement removes cells, which is the same situation as with
+  star formation today. Done in M10.
+- **`GENERATE_GAS_IN_ICS`.** Works unchanged: it creates type-0 particles offset from the dark
+  matter; the mesh is built from them at start-up.
+
+
+14. Options and parameters
+==========================
+
+**Naming rule (D5).** Mesh-only options and parameters keep AREPO's names. Concepts GADGET-4
+already has keep GADGET-4's name.
+
+New compile-time options (all only meaningful with `VORONOI`):
+
+| Option | From AREPO | Milestone |
+|--------|-----------|-----------|
+| `VORONOI` | new master switch | M2 |
+| `REFLECTIVE_X`, `REFLECTIVE_Y`, `REFLECTIVE_Z` | yes | M3/M4 |
+| `RIEMANN_HLLC` | yes | M3 |
+| `VORONOI_STATIC_MESH` | yes | M3 |
+| `REGULARIZE_MESH_CM_DRIFT`, `REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED`, `REGULARIZE_MESH_FACE_ANGLE` | yes | M3/M5 |
+| `TREE_BASED_TIMESTEPS` | yes (DECISION 5) | M5 |
+| `READ_MASS_AS_DENSITY_IN_INPUT` | yes | M3 |
+| `REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`, `REFINEMENT_VOLUME_LIMIT`, `JEANS_REFINEMENT` | yes | M7 |
+| `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`, `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_SURFACE_AREA`, `OUTPUT_MESH_FACE_ANGLE`, `OUTPUT_CSND` | yes | as needed |
+| `DOUBLE_STENCIL`, `EXTENDED_GHOST_SEARCH`, `TETRA_INDEX_IN_FACE`, `OPTIMIZE_MESH_MEMORY_FOR_REFINEMENT` | yes | if needed |
+
+Options that exist in both codes and keep GADGET-4's implementation: `TWODIMS`, `ONEDIMS`, `GAMMA`,
+`ISOTHERM_EQS`, `SELFGRAVITY`, `HIERARCHICAL_GRAVITY`, `FORCE_EQUAL_TIMESTEPS`,
+`ADAPTIVE_HYDRO_SOFTENING`, `EVALPOTENTIAL`, `PMGRID`, `COOLING`, `OUTPUT_PRESSURE`,
+`OUTPUT_DIVVEL`, `OUTPUT_CURLVEL`, `OUTPUT_VELOCITY_GRADIENT`, `GENERATE_GAS_IN_ICS`.
+
+AREPO → GADGET-4 name mapping used by the translator:
+
+| AREPO | GADGET-4 |
+|-------|----------|
+| (mesh always on) | `VORONOI` |
+| (periodic unless reflective) | `PERIODIC` (always set for mesh runs) |
+| `NSOFTTYPES`, `NSOFTTYPES_HYDRO` | `NSOFTCLASSES`, `NSOFTCLASSES_HYDRO` |
+| `USE_SFR` | `STARFORMATION` |
+| `LONGIDS` | `IDS_64BIT` |
+| `OUTPUTPOTENTIAL`, `OUTPUTACCELERATION`, `OUTPUTTIMESTEP` | `OUTPUT_POTENTIAL`, `OUTPUT_ACCELERATION`, `OUTPUT_TIMESTEP` |
+| `HAVE_HDF5`, `INPUT_IN_DOUBLEPRECISION`, `DEBUG`, `NGB_TREE_DOUBLEPRECISION` | (dropped; GADGET-4 needs none) |
+| `PROCESS_TIMES_OF_OUTPUTLIST` | (dropped; outputs are checked to land on the same times) |
+| `Softening{ComovingType,MaxPhysType,TypeOfPartType}N` | `Softening{ComovingClass,MaxPhysClass,ClassOfPartType}N` |
+| `CoolingOn`, `StarformationOn`, `PeriodicBoundariesOn` | compile-time `COOLING`, `STARFORMATION`, `PERIODIC` |
+| `NumFilesWrittenInParallel` | `MaxFilesWithConcurrentIO` |
+| `TypeOfTimestepCriterion`, `MultipleDomains`, `ResubmitOn`, `ResubmitCommand` | (dropped) |
+
+New run-time parameters, AREPO names: `CellShapingSpeed`, `CellShapingFactor`,
+`CellMaxAngleFactor`, `MinimumDensityOnStartUp`, `LimitUBelowThisDensity`,
+`LimitUBelowCertainDensityToThisValue`, `MinGasTemp`, `ReferenceGasPartMass`, `TargetGasMassFactor`,
+`RefinementCriterion`, `DerefinementCriterion`, `MaxVolume`, `MinVolume`, `MaxVolumeDiff`. Each is
+registered only when its option is set and is documented in `documentation/05_parameterfile.md` in
+the same commit (the build enforces this).
+
+Parameters shared by name whose meaning follows the method under `VORONOI`: `CourantFac` (cell
+radius over signal speed), `DesNumNgb` and `MaxNumNgbDeviation` (only for the initial search-radius
+guess), `GasSoftFactor` (times the cell radius).
+
+
+15. Memory
+==========
+
+The tessellation arrays (`DP`, `DT`, `DTC`, `DTF`, `VF`, `DC`) are allocated with
+`Mem.mymalloc_movable` and grown with `Mem.myrealloc_movable`, using AREPO's growth factors
+(`mesh_alloc_facs`). They exist only between `create_mesh()` and `free_mesh()`, except `DC`. In 3D
+AREPO needs roughly 7 tetrahedra and 8 faces per point; with the per-cell state this is several
+hundred bytes per cell on top of `P` and `SphP`. The measured footprint is reported in M4 and M12.
+
+
+16. Deviations from AREPO planned so far
+========================================
+
+| # | Deviation | Reason | Effect on results |
+|---|-----------|--------|-------------------|
+| 1 | Connectivity dropped at each domain decomposition (section 6.3) | no hook in GADGET-4's domain exchange | none (cost only) |
+| 2 | Periodic images derived from nearest-image arithmetic instead of shifted search centres (section 6.2) | GADGET-4's tree is integer-based | none intended; verified by the M4 gates |
+| 3 | Gravity, domain decomposition, time-bin assignment are GADGET-4's | scope | round-off to truncation-level differences where gravity is on |
+| 4 | Tree-based timestep walk is GADGET-4's implementation (section 9) | "only implement if different" | same criterion; step sizes may differ slightly |
+| 5 | `LONG_X/Y/Z`, `CELL_CENTER_GRAVITY`, `GRAVITY_NOT_PERIODIC` not available at first | integer positions / gravity solver | affects only `galaxy_merger_star_formation_3d` (M9) |
+
+
+17. Decisions needed before M2
+==============================
+
+1. Master switch name `VORONOI` (section 3.1).
+2. Solver instance keeps the name `NgbTree` (section 3.3).
+3. Force a cell's gravity time bin down to its hydro time bin when gravity is not hierarchical, as
+   AREPO does (section 4).
+4. Drop the connectivity at each domain decomposition instead of porting `domain_DC_update.c`
+   (section 6.3).
+5. Make `TREE_BASED_TIMESTEPS` an option under `VORONOI`, as in AREPO (section 9).
+6. Decisions D1 to D8 of `TODO_proposed.md` are still marked open; the defaults in brackets were
+   assumed here.
+
+
+18. M0 results
+==============
+
+See the progress log in `TODO_proposed.md` for the environment, the AREPO reference results and the
+SPH regression baseline.

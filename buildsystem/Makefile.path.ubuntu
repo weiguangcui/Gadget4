@@ -1,0 +1,16 @@
+# Library paths for Ubuntu/Debian with distribution packages:
+#   libopenmpi-dev libgsl-dev libhdf5-dev libfftw3-dev libhwloc-dev libgmp-dev
+# FFTW3_DIR may point to a private FFTW installation prefix (containing include/ and lib/).
+GSL_INCL   =
+GSL_LIBS   =
+ifdef FFTW3_DIR
+FFTW_INCL  = -I$(FFTW3_DIR)/include
+FFTW_LIBS  = -L$(FFTW3_DIR)/lib
+else
+FFTW_INCL  =
+FFTW_LIBS  =
+endif
+HDF5_INCL  = -I/usr/include/hdf5/serial
+HDF5_LIBS  = -L/usr/lib/x86_64-linux-gnu/hdf5/serial
+HWLOC_INCL =
+HWLOC_LIBS =
