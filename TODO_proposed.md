@@ -33,8 +33,10 @@ The AI updates the progress log at the end of this file in every session.
 
 ## 1. Decisions (user fills in before work starts; proposed default in brackets)
 
-- [ ] **D1 End use.** [Cosmological galaxy formation; later combined with the Simba physics on branch `Gadget4-Simba`?]
-- [ ] **D2 Scope.**
+The user accepted the defaults in brackets on 2026-11-10, with the changes noted at D2 and D3.
+
+- [x] **D1 End use.** [Cosmological galaxy formation; later combined with the Simba physics on branch `Gadget4-Simba`?]
+- [x] **D2 Scope.**
   - Core [in]:
     - 3D mesh
     - exact Riemann solver and `RIEMANN_HLLC`
@@ -47,9 +49,10 @@ The AI updates the progress log at the end of this file in every session.
     - self-gravity; similar to the time integration, only implement if different.
     - comoving integration; similar to the time integration, only implement if different.
     - refinement: `REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`, `REFINEMENT_VOLUME_LIMIT`, `JEANS_REFINEMENT`; similar to the time integration, only implement if different.
-  - Required by AREPO's own test suite [in]: `ONEDIMS`, `TWODIMS`, `READ_MASS_AS_DENSITY_IN_INPUT`, and
-    `REFLECTIVE_X/Y/Z` (=1 reflective, =2 inflow/outflow). The boundaries are used by `shocktube_1d`,
-    `interacting_blastwaves_1d`, `noh_2d` and `noh_3d`; GADGET-4 has nothing equivalent.
+  - Required by AREPO's own test suite [in]: `ONEDIMS`, `TWODIMS`, `READ_MASS_AS_DENSITY_IN_INPUT`.
+  - **Out (user, 2026-11-10): `REFLECTIVE_X/Y/Z`** (=1 reflective, =2 inflow/outflow), because GADGET-4
+    has no such boundaries. The examples that need them cannot be repeated: `shocktube_1d`,
+    `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`, `noh_3d`.
   - Later or undecided:
     - `PASSIVE_SCALARS`
     - `MHD` (with `MHD_POWELL`, `RIEMANN_HLLD`)
@@ -60,19 +63,21 @@ The AI updates the progress log at the end of this file in every session.
     - `NODEREFINE_BACKGROUND_GRID`
   - Not ported, because GADGET-4 has its own: gravity tree/PM, domain decomposition, FoF/SUBFIND,
     the I/O framework, IC generation.
-- [ ] **D3 Cooling and star formation.** [Adapt GADGET-4's `cooling_sfr` to cells; it is also the
+- [x] **D3 Cooling and star formation.** [Adapt GADGET-4's `cooling_sfr` to cells; it is also the
   Springel & Hernquist 2003 model.] The alternative is to port AREPO's `COOLING`/`USE_SFR`.
-- [ ] **D4 Master switch.** AREPO has none because the mesh is always on. [e.g. `VORONOI`]
+  Confirmed 2026-11-10: the mesh must be compatible with GADGET-4's existing cooling/star-formation
+  module; further baryon models come later from the user and must work with SPH and the mesh alike (M9).
+- [x] **D4 Master switch.** AREPO has none because the mesh is always on. [e.g. `VORONOI`]
   - With it on, all SPH code paths are compiled out: density, hydra, init_entropy, artificial
     viscosity, SPH timestep.
   - With it off, GADGET-4 behaves exactly as today: same output as the M0 baseline.
-- [ ] **D5 Naming.** [Mesh-only options and parameters keep their AREPO names verbatim. Concepts GADGET-4
+- [x] **D5 Naming.** [Mesh-only options and parameters keep their AREPO names verbatim. Concepts GADGET-4
   already has keep the GADGET-4 name. Publish an AREPO↔GADGET-4 mapping table.] See §3.
-- [ ] **D6 Precision.** [Mesh runs require `DOUBLEPRECISION=1` (gives 64-bit integer positions) at
+- [x] **D6 Precision.** [Mesh runs require `DOUBLEPRECISION=1` (gives 64-bit integer positions) at
   first; all 16 AREPO examples use it.]
-- [ ] **D7 Fidelity.** [Faithful port first: same algorithms and AREPO function names, so results stay
+- [x] **D7 Fidelity.** [Faithful port first: same algorithms and AREPO function names, so results stay
   comparable. Improvements come later, and each is logged as a deviation.]
-- [ ] **D8 Compute budget.** [Local machine, 14 cores, at most 30 min per test.] Cluster for multi-node tests: [?]
+- [x] **D8 Compute budget.** [Local machine, 14 cores, at most 30 min per test.] Cluster for multi-node tests: [?]
 
 ## 2. Environment (blockers, part of M0)
 
@@ -106,7 +111,7 @@ The AI updates the progress log at the end of this file in every session.
   - AREPO `LONG_X=<any factor>` versus GADGET-4 `LONG_X_BITS`, a power-of-two reduction tied to the integer position grid.
   - AREPO `GRAVITY_NOT_PERIODIC` (periodic mesh box with open gravity, used by `galaxy_merger_star_formation_3d`)
     versus GADGET-4's all-or-nothing `PERIODIC`/`GRAVITY_TALLBOX`.
-  - `REFLECTIVE_X/Y/Z`.
+  - `REFLECTIVE_X/Y/Z` (not ported, see D2).
 - Timesteps: GADGET-4's SPH always calls `NgbTree.tree_based_timesteps()`, while AREPO's `TREE_BASED_TIMESTEPS` is optional.
 
 **Runtime parameters.**
@@ -185,7 +190,7 @@ The AI updates the progress log at the end of this file in every session.
   - Store outputs and logs outside both repos, e.g. `~/mm-reference/arepo-351aa81/`, and record pass/fail.
   - Build the GADGET-4 examples. Run small SPH ones (e.g. `G2-gassphere`) twice to measure run-to-run
     reproducibility, and keep them as the SPH regression baseline.
-- [~] **M1 Design document** `documentation/moving_mesh_design.md`. Draft written 2026-11-10; waiting for user review.
+- [x] **M1 Design document** `documentation/moving_mesh_design.md`. Reviewed by the user on 2026-11-10; decisions in its section 17.
   - Answer every item in §3.
   - Include a table mapping each AREPO file/function to its GADGET-4 location.
   - Include a table mapping each AREPO global (`P`, `SphP`, `Mesh`, `DC`, `All`, `ThisTask`, `NTask`) to a GADGET-4 member.
@@ -201,7 +206,10 @@ The AI updates the progress log at the end of this file in every session.
     `update_primitive_variables`, timestep and kicks, with `voronoi_1d`.
   - Gate: `wave_1d` passes AREPO's `check.py` (its tolerance scales as N⁻², i.e. 2nd order); also run a
     resolution sweep.
-  - Then add `REFLECTIVE_X`. Gate: `shocktube_1d` and `interacting_blastwaves_1d` pass.
+  - No reflective boundaries (D2), so `shocktube_1d` and `interacting_blastwaves_1d` are not gates.
+  - **Proposed replacement, to be confirmed:** a periodic double shock tube (the Sod states of
+    `shocktube_1d`, twice in a periodic box). AREPO is run on the same ICs as reference; both codes are
+    compared with the exact solution where the two wave systems have not met yet.
 - [ ] **M4 2D/3D mesh construction, serial first, then MPI.** Covers Delaunay/Voronoi construction,
   ghost search and exchange, and periodic and mirror images.
   - Gate: cell volumes sum to the box volume to round-off.
@@ -210,7 +218,10 @@ The AI updates the progress log at the end of this file in every session.
 - [ ] **M5 Hydro on 2D/3D meshes.**
   - Order: static mesh first, then moving mesh with regularization. Use `FORCE_EQUAL_TIMESTEPS` first,
     then the examples' own `TREE_BASED_TIMESTEPS` with local time bins.
-  - Gate: `gresho_2d`, `yee_2d`, `noh_2d` and `noh_3d` pass `check.py`.
+  - Gate: `gresho_2d` and `yee_2d` pass `check.py`. (`noh_2d` and `noh_3d` need inflow boundaries, D2.)
+  - **Proposed replacement, to be confirmed:** one periodic 3D test of pure hydrodynamics with a shock
+    (a point explosion in a periodic box, stopped before the shock reaches the box faces), run with AREPO
+    and GADGET-4 on the same ICs. Without it no 3D hydro test without gravity is left.
   - Gate: Galilean invariance, i.e. a boosted run matches an unboosted one.
 - [ ] **M6 Gravity coupling.**
   - Gate: an Evrard collapse (from `examples/G2-gassphere` ICs plus background cells) conserves energy,
@@ -227,8 +238,9 @@ The AI updates the progress log at the end of this file in every session.
     Test definition: `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/`.
     The Santa Barbara cluster is not needed (user, 2026-11-10).
 - [ ] **M9 Interface for baryon models** (design document, section 13.1), plus open gravity with a periodic mesh box.
-  **Proposal after the user's review of 2026-11-10, to be confirmed**: the user adds baryon models later
-  and wants them to work the same way with SPH and with the mesh; tests use adiabatic gas only.
+  Confirmed by the user on 2026-11-10: the mesh is made compatible with GADGET-4's existing cooling and
+  star-formation module; the user adds further baryon models later and wants them to work the same way
+  with SPH and with the mesh; tests use adiabatic gas only.
   - Solver-neutral accessors, registered advected fields (`hydro/scalars.c`), generic neighbour search.
   - First client: GADGET-4's existing `cooling_sfr` runs with `VORONOI` through the interface.
   - Gate: an advected scalar is conserved and moves with the gas (test to be written); a cooling box
@@ -431,4 +443,11 @@ cells added, adiabatic gas only.
   measured); ways to use less are listed in section 15.
 - New section 13.1: interface for baryon models that must work with both methods. M9 is re-scoped
   accordingly (proposal).
-- Open: items 6 and 9 to 11 of section 17.
+- Later the same day the user confirmed: the design proposals 1 to 5 and D1 to D8, M9 as the interface
+  for baryon models compatible with GADGET-4's cooling/star formation, and **no reflective boundaries**
+  (GADGET-4 has none). Go-ahead for M2 given.
+- Consequence of dropping the reflective boundaries: `shocktube_1d`, `interacting_blastwaves_1d`,
+  `mhd_shocktube_1d`, `noh_2d` and `noh_3d` cannot be repeated. Periodic replacements are proposed in M3
+  and M5 and need the user's confirmation.
+- AREPO reference tests that remain repeatable with pure hydrodynamics: `wave_1d`, `gresho_2d`, `yee_2d`.
+  Gravity only: `cosmo_box_gravity_only_3d`, `isolated_galaxy_collisionless_3d`.

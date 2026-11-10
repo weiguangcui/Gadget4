@@ -1,8 +1,8 @@
 Moving-mesh hydrodynamics in GADGET-4: design
 =============================================
 
-Status: **draft for review (milestone M1)**. No solver code exists yet. Items marked
-**DECISION** need the user's confirmation before M2 starts.
+Status: **reviewed by the user on 2026-11-10 (milestone M1)**; decisions are listed in section 17.
+No solver code exists yet.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -28,7 +28,7 @@ nearly the same form:
 | finite-volume solver, Riemann solvers      | **no**                                                      |
 | gradients, mesh motion, (de)refinement     | **no**                                                      |
 | ghost-cell halo exchange                   | **no**                                                      |
-| reflective and inflow/outflow boundaries   | **no**                                                      |
+| reflective and inflow/outflow boundaries   | **no**, and not added (user decision, section 11)           |
 | conserved-variable cell state              | **no** (`SphP` is entropy-based)                            |
 
 The design therefore keeps GADGET-4's main loop, time bins, gravity, domain decomposition, I/O and
@@ -81,7 +81,7 @@ With `VORONOI` on, compile-time consistency checks (`#error` in `data/constants.
 ones) stop the build unless:
 
 - `PERIODIC` is set. The integer-position box then *is* the mesh box, as in AREPO where `BoxSize`
-  always bounds the mesh. Open or reflecting hydro boundaries come from `REFLECTIVE_X/Y/Z`.
+  always bounds the mesh. Open or reflecting hydro boundaries are not provided (section 11).
 - `DOUBLEPRECISION=1` is set (64-bit integer positions).
 - no SPH option is set: `PRESSURE_ENTROPY_SPH`, `IMPROVED_VELOCITY_GRADIENTS`,
   `REUSE_HYDRO_ACCELERATIONS_FROM_PREVIOUS_STEP`, `VISCOSITY_LIMITER_FOR_LARGE_TIMESTEPS`, the kernel
@@ -297,9 +297,8 @@ Two things differ from AREPO and are the delicate part of M4:
   `k = round((x_search − x_cell)/BoxSize) ∈ {−1,0,1}` per axis, sets `image_flags` from it exactly
   as AREPO does, and places the point at `x_cell + k·BoxSize`. AREPO's bookkeeping that prevents
   inserting the same image twice (`ListExports`, `image_bits`) is kept.
-- **Reflective boundaries** (`REFLECTIVE_X/Y/Z`) need mirrored search centres (`−x`, `2L − x`) and
-  mirrored image points, as in AREPO. The tree walk is then done without periodic wrapping along
-  that axis. This is new functionality in GADGET-4's tree walk and is confined to the ghost search.
+- **Reflective boundaries** are not ported (section 11), so the ghost search needs only periodic
+  images.
 
 6.3 Connectivity across domain decompositions
 ---------------------------------------------
@@ -397,8 +396,6 @@ branch:
 - `simparticles::drift_particle` for type 0 under `VORONOI`: `IntPos += VelVertex · dt_drift`; no
   velocity, entropy or smoothing-length prediction. The fluid velocity `P.Vel` changes only at sync
   points through the conserved variables, as in AREPO.
-- Reflective walls for collisionless particles (AREPO's `drift_particle`) are added with
-  `REFLECTIVE_*`.
 - `ngbtree` node bounds: `vmin/vmax` are built from `VelVertex` instead of `P.Vel`
   (`ngbtree_build.cc`, `update_velocities`), so node drift stays conservative. `MaxHsml` holds the
   ghost-search radius bound; `MaxDtHsml` is zero.
@@ -446,7 +443,7 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   gas-filled periodic box violates that. **Open problem, needed only for M9**
   (`galaxy_merger_star_formation_3d`). Proposed route: give the mesh box half the integer range per
   dimension under a new option, so that non-periodic gravity sees true distances while the mesh
-  code applies its own periodic or reflective images. To be designed in detail before M9.
+  code applies its own periodic images. To be designed in detail before M9.
 
 
 11. Boundaries, dimensions, vacuum
@@ -454,13 +451,12 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
 
 - **Periodic.** Default. Storage wraps through integer overflow; the mesh gets explicit images
   (section 6.2).
-- **Reflective / inflow-outflow** (`REFLECTIVE_X/Y/Z = 1 / 2`). Ported from AREPO: mirrored ghost
-  points, `face_boundary_check`, `correct_for_reflective_boundaries` in the gradients, outflow
-  flags. New option names are added to `Template-Config.sh` with AREPO's names.
-  These are part of AREPO's mesh code (they decide how ghost cells are made at the box faces), not a
-  separate module. Cosmological runs do not need them, but five of the reference tests the user
-  wants repeated do: `shocktube_1d`, `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`,
-  `noh_3d`. They are therefore kept, as a feature needed for the tests.
+- **Reflective / inflow-outflow** (AREPO's `REFLECTIVE_X/Y/Z = 1 / 2`). **Not ported** (user decision,
+  2026-11-10: GADGET-4 has no such boundaries, so the mesh does not add them). Mesh runs are always
+  periodic. Consequence: five of AREPO's examples cannot be repeated with GADGET-4:
+  `shocktube_1d`, `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`, `noh_3d`. These are all
+  of AREPO's shock tests and its only 3D test of pure hydrodynamics. Periodic replacements are
+  proposed in `TODO_proposed.md` (M3, M5) so that shocks and 3D hydrodynamics are still tested.
 - **`TWODIMS`, `ONEDIMS`.** GADGET-4 defines `NUMDIMS` from these for the SPH kernels only. Under
   `VORONOI` they select `voronoi_2d.cc` / `voronoi_1d.cc`. Particles keep `z = 0` (and `y = 0`);
   the domain decomposition and tree work on such sets unchanged (confirmed in M1 with an SPH `ONEDIMS`
@@ -545,7 +541,6 @@ New compile-time options (all only meaningful with `VORONOI`):
 | Option | From AREPO | Milestone |
 |--------|-----------|-----------|
 | `VORONOI` | new master switch | M2 |
-| `REFLECTIVE_X`, `REFLECTIVE_Y`, `REFLECTIVE_Z` | yes | M3/M4 |
 | `RIEMANN_HLLC` | yes | M3 |
 | `VORONOI_STATIC_MESH` | yes | M3 |
 | `REGULARIZE_MESH_CM_DRIFT`, `REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED`, `REGULARIZE_MESH_FACE_ANGLE` | yes | M3/M5 |
@@ -688,14 +683,13 @@ footprint. The measured footprint is reported in M4 and M12.
 | 3 | Gravity, domain decomposition, time-bin assignment are GADGET-4's | scope | round-off to truncation-level differences where gravity is on |
 | 4 | Tree-based timestep walk is GADGET-4's implementation (section 9) | "only implement if different" | same criterion; step sizes may differ slightly |
 | 5 | `LONG_X/Y/Z`, `CELL_CENTER_GRAVITY`, `GRAVITY_NOT_PERIODIC` not available at first | integer positions / gravity solver | affects only `galaxy_merger_star_formation_3d` (M9) |
+| 6 | `REFLECTIVE_X/Y/Z` (reflective and inflow/outflow boundaries) not ported (section 11) | user decision: GADGET-4 has no such boundaries | `shocktube_1d`, `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`, `noh_3d` cannot be repeated |
 
 
-17. Decisions needed before M2
-==============================
+17. Decisions
+=============
 
-Items 1 to 5 were put to the user on 2026-11-10. The review of that day raised no objection to them
-and confirmed item 1 implicitly ("make sure the `VORONOI` option is incompatible with SPH"), so the
-proposals stand unless the user says otherwise.
+Confirmed by the user on 2026-11-10:
 
 1. Master switch name `VORONOI` (section 3.1).
 2. Solver instance keeps the name `NgbTree` (section 3.3).
@@ -704,20 +698,19 @@ proposals stand unless the user says otherwise.
 4. Drop the connectivity at each domain decomposition instead of porting `domain_DC_update.c`
    (section 6.3).
 5. Make `TREE_BASED_TIMESTEPS` an option under `VORONOI`, as in AREPO (section 9).
-6. Decisions D1 to D8 of `TODO_proposed.md` are still marked open; the defaults in brackets were
-   assumed here.
-
-From the user's review of 2026-11-10:
-
-7. `VORONOI` and SPH exclude each other (section 3.1). **Decided by the user.**
-8. Shared quantities keep the same names as in SPH (section 7). **Decided by the user.**
+6. Decisions D1 to D8 of `TODO_proposed.md`: the defaults in brackets.
+7. `VORONOI` and SPH exclude each other (section 3.1).
+8. Shared quantities keep the same names as in SPH (section 7).
 9. Baryon models come later, from the user, and must work with both methods; tests use adiabatic gas
-   only. **Decided by the user.** Proposed consequence: milestone M9 becomes "interface for baryon
-   models" (section 13.1) with GADGET-4's existing `cooling_sfr` as its first client, instead of
-   reproducing AREPO's star-formation examples. **To be confirmed.**
-10. `REFLECTIVE_X/Y/Z` are kept because five reference tests need them (section 11).
-    **To be confirmed** (the user's condition was "if this is not part of the moving mesh"; it is).
-11. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15). **Proposal.**
+   only. Milestone M9 is the interface for baryon models (section 13.1), made compatible with
+   GADGET-4's existing cooling and star-formation module.
+10. `REFLECTIVE_X/Y/Z` are not ported, because GADGET-4 has no such boundaries (section 11).
+
+Still a proposal:
+
+11. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15).
+12. Periodic replacements for the shock tests and the 3D hydro test lost with item 10
+    (`TODO_proposed.md`, M3 and M5).
 
 
 18. M0 results

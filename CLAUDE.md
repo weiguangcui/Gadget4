@@ -15,6 +15,10 @@ alternative to SPH. Read these three files at the start of every session:
 - One milestone per session. A milestone's gate must pass before the next one starts.
 - Keep edits to existing GADGET-4 files minimal and behind `#ifdef VORONOI`. New code goes into
   `src/mesh/` and `src/hydro/`. With the switch off, output must equal the SPH baseline bit for bit.
+- `VORONOI` and SPH exclude each other: with `VORONOI`, no SPH density/force code is compiled.
+  Quantities that exist in both keep their SPH names; physics modules use accessors (design, section 13.1).
+- Not ported (user decisions): reflective/inflow boundaries (`REFLECTIVE_X/Y/Z`), AREPO's star-formation
+  and MHD examples as tests. Tests use adiabatic gas only.
 - Ported files keep AREPO's GPLv3 header and name their AREPO source file and commit.
   Keep AREPO's function names.
 - GADGET-4 conventions: classes holding an MPI communicator (never `MPI_COMM_WORLD`),
