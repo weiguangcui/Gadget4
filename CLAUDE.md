@@ -33,7 +33,6 @@ alternative to SPH. Read these three files at the start of every session:
 `Makefile.systype` (git-ignored) selects the system. On this machine it contains:
 
     SYSTYPE="Ubuntu"
-    FFTW3_DIR=/home/weiguang/mm-reference/local/fftw3
 
 Build an example (there is no `python` on this machine, only `python3`):
 
@@ -55,11 +54,12 @@ Build an example (there is no `python` on this machine, only `python3`):
 | `run_arepo_examples.py` | driver: `create.py` → `make` → run → `check.py` for AREPO; `--check-only` re-checks |
 | `compare_snapshots.py` | compares two snapshot directories dataset by dataset, matched by particle ID |
 | `gadget4-sph-baseline/G2-gassphere/output_A` | SPH regression baseline (4 MPI ranks) |
-| `local/fftw3/` | FFTW3 headers and link libraries (the system lacks `libfftw3-dev`) |
+| `local/tex/` | TeX files the checkers' plots need (`type1cm.sty`, `type1ec.sty`, cm-super fonts); the driver sets `TEXMFHOME` etc. |
+| `local/bin/python` | link to `python3`, put first in `PATH` by the driver |
 
 ## Tests
 
-AREPO reference suite (plots are off; the checkers' plots need LaTeX, which is not installed):
+AREPO reference suite (each `check.py` writes its plots to `<run directory>/plots/`; `--no-plots` turns them off):
 
     python3 ~/mm-reference/run_arepo_examples.py [test ...]
     python3 ~/mm-reference/run_arepo_examples.py --check-only
@@ -72,6 +72,6 @@ SPH regression (must stay bitwise identical with the mesh switch off):
     mpiexec -np 4 ./Gadget4 param.txt > log_test.txt
     python3 ../../compare_snapshots.py output_A output      # expects "bitwise identical"
 
-Limits: at most 30 minutes per test. The machine has 12 cores of three speeds (14 hardware threads);
+Limits: at most 30 minutes per test (`cosmo_box_star_formation_3d`: 1 hour, granted by the user). The machine has 12 cores of three speeds (14 hardware threads);
 use at most 8 MPI ranks for timing-critical runs (12 ranks were slower than 8 for the cosmological box).
 AREPO's 1D mesh code runs on one MPI rank only.

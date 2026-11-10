@@ -177,8 +177,8 @@ The AI updates the progress log at the end of this file in every session.
 ## 4. Milestones (own commits each; the gate must pass before the next milestone starts)
 
 - [x] **M0 Environment and baselines.** Done 2026-11-10, with one open item:
-  - [!] AREPO reference for `cosmo_box_star_formation_3d` is missing: the run does not finish within
-    30 minutes on this machine (see progress log). Needed only for the M9 gate. Waiting for the user.
+  - [!] The user asked for a zoom test with hydrodynamics as an additional AREPO reference. AREPO ships
+    only a gravity-only zoom, and building the IC code MUSIC was blocked (see progress log). Waiting for the user.
   - Do §2.
   - Build AREPO and run its examples (the `test.sh` logic: create.py → run → check.py) with the patched scripts.
   - Store outputs and logs outside both repos, e.g. `~/mm-reference/arepo-351aa81/`, and record pass/fail.
@@ -311,22 +311,24 @@ and `isolated_galaxy_collisionless_3d` (dark matter only). `polytrope_1d_spheric
 
 **Machine.** Intel Core Ultra 7 265U: 12 cores of three speeds (2 fast with hyper-threading, 8 medium,
 2 slow), 14 hardware threads, 61 GB RAM. GCC 15.2, OpenMPI, Python 3.14, NumPy 2.3.5, h5py 3.15.1.
-No `python` executable (only `python3`), no LaTeX, no sudo.
+No `python` executable (only `python3`), no sudo.
 
 **Build set-up.**
 - GADGET-4: new `SYSTYPE="Ubuntu"` (`Makefile`, `Template-Makefile.systype`,
-  `buildsystem/Makefile.path.ubuntu`). `Makefile.systype` is git-ignored and sets `SYSTYPE` and
-  `FFTW3_DIR`. Always pass `PYTHON=python3` to `make`.
-- FFTW3 headers were missing (`libfftw3-dev` not installed). The package was extracted without sudo
-  into `~/mm-reference/local/fftw3`.
+  `buildsystem/Makefile.path.ubuntu`). `Makefile.systype` is git-ignored and sets `SYSTYPE`.
+  Always pass `PYTHON=python3` to `make`.
+- Both codes use the system FFTW3 (`libfftw3-dev`, installed by the user during M0; a private copy
+  used before that is removed). `FFTW3_DIR` in `Makefile.systype` can still point to a private FFTW.
 - AREPO: working clone in `~/mm-reference/arepo-351aa81/arepo` with its own `Makefile.systype` and
   NumPy-2 fixes in `examples/*/*.py` (`np.float` → `float`, `np.int` → `int`). The checkout in
   `~/github/arepo` is unchanged. AREPO compiles with `-std=c11`, so GCC 15's C23 default is no problem.
 - `CLAUDE.md` holds the rules and the exact build and test commands.
 
 **AREPO reference runs** (`python3 ~/mm-reference/run_arepo_examples.py`; results in
-`~/mm-reference/arepo-351aa81/results.json`, run directories in `arepo/run/examples/`). Checkers were
-run with plots off, because the plots need LaTeX.
+`~/mm-reference/arepo-351aa81/results.json`, run directories in `arepo/run/examples/`). All 15 examples
+that were run pass their checkers, with plots on. The plots are in `run/examples/<test>/plots/`.
+The system TeX lacks `type1cm.sty`, `type1ec.sty` and the cm-super fonts that matplotlib needs; they
+are in a private TeX tree, `~/mm-reference/local/tex`, which the driver puts into `TEXMFHOME`.
 
 | Example | MPI ranks | Run time [s] | Checker |
 |---------|-----------|--------------|---------|
@@ -344,12 +346,11 @@ run with plots off, because the plots need LaTeX.
 | `cosmo_box_gravity_only_3d` | 8 | 354 | pass |
 | `isolated_galaxy_collisionless_3d` | 8 | 1409 | pass |
 | `galaxy_merger_star_formation_3d` | 12 | 957 | pass |
-| `cosmo_box_star_formation_3d` | 8, then 12 | over 1800 | **not finished** |
-| `cosmo_zoom_gravity_only_3d` | | | not run (needs external ICs, gravity only) |
+| `cosmo_box_star_formation_3d` | 8 | 2092 | pass (1-hour limit granted by the user) |
+| `cosmo_zoom_gravity_only_3d` | | | not run (not needed, says the user) |
 
-- `cosmo_box_star_formation_3d` hit the 30-minute limit twice: at a = 0.87 on 8 ranks and at a = 0.62 on
-  12 ranks (more ranks are slower here because the extra ranks land on slow cores and hyper-threads).
-  Extrapolated run time on 8 ranks: about 35 minutes. The run directory now holds the partial 12-rank run.
+- `cosmo_box_star_formation_3d` needs 35 minutes on 8 ranks. On 12 ranks it is slower (a = 0.62 after
+  30 minutes), because the extra ranks land on slow cores and hyper-threads.
 - `current_sheet_2d` (22 min) and `isolated_galaxy_collisionless_3d` (23 min) are close to the limit.
 - `galaxy_merger_star_formation_3d`: its `create.py` calls `make` without `PYTHON=python3`; the driver
   now puts a `python` → `python3` link first in `PATH`.
@@ -364,7 +365,15 @@ run with plots off, because the plots need LaTeX.
 **Probe.** GADGET-4 SPH built with `ONEDIMS PERIODIC DOUBLEPRECISION=1` reads AREPO's `wave_1d`
 `IC.hdf5` unchanged and runs to the end on one rank. Domain decomposition and tree work with 1D point sets.
 
-**Open issues.** The reference for `cosmo_box_star_formation_3d` (see above).
+**Open issues.** The user wants a zoom test with hydrodynamics. AREPO's public version has none, so it
+must be built from `cosmo_zoom_gravity_only_3d`: `GENERATE_GAS_IN_ICS` with `SPLIT_PARTICLE_TYPE=2+4`
+(gas everywhere) and `REFINEMENT_HIGH_RES_GAS` (refinement only in the high-resolution region). Its ICs
+come from MUSIC, which `create.py` clones from bitbucket.org/ohahn/music. The clone is in
+`~/mm-reference/music-src/music` (commit `6248d13`), but compiling it was denied by the permission
+system (code from an external source). Open questions for the user: how to get zoom ICs, which physics
+(non-radiative or cooling and star formation), and which resolution and time limit. At the example's
+resolution (2 million low-resolution and about 0.6 million high-resolution particles, each with a gas
+cell) the run would take many hours on this machine.
 
 ### 2026-11-10: M1 Design document (draft, waiting for review)
 
