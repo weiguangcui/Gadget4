@@ -207,9 +207,10 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - Gate: `wave_1d` passes AREPO's `check.py` (its tolerance scales as N⁻², i.e. 2nd order); also run a
     resolution sweep.
   - No reflective boundaries (D2), so `shocktube_1d` and `interacting_blastwaves_1d` are not gates.
-  - **Proposed replacement, to be confirmed:** a periodic double shock tube (the Sod states of
-    `shocktube_1d`, twice in a periodic box). AREPO is run on the same ICs as reference; both codes are
-    compared with the exact solution where the two wave systems have not met yet.
+  - Gate (replacement test, confirmed by the user on 2026-11-10): a periodic double shock tube (the Sod
+    states of `shocktube_1d`, twice in a periodic box). AREPO is run on the same ICs as reference; both
+    codes are compared with the exact solution where the two wave systems have not met yet. The test
+    definition goes into `~/mm-reference/extra-examples/`, and its AREPO reference run is part of M3.
 - [ ] **M4 2D/3D mesh construction, serial first, then MPI.** Covers Delaunay/Voronoi construction,
   ghost search and exchange, and periodic and mirror images.
   - Gate: cell volumes sum to the box volume to round-off.
@@ -219,9 +220,10 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - Order: static mesh first, then moving mesh with regularization. Use `FORCE_EQUAL_TIMESTEPS` first,
     then the examples' own `TREE_BASED_TIMESTEPS` with local time bins.
   - Gate: `gresho_2d` and `yee_2d` pass `check.py`. (`noh_2d` and `noh_3d` need inflow boundaries, D2.)
-  - **Proposed replacement, to be confirmed:** one periodic 3D test of pure hydrodynamics with a shock
-    (a point explosion in a periodic box, stopped before the shock reaches the box faces), run with AREPO
-    and GADGET-4 on the same ICs. Without it no 3D hydro test without gravity is left.
+  - Gate (replacement test, confirmed by the user on 2026-11-10): one periodic 3D test of pure
+    hydrodynamics with a shock (a point explosion in a periodic box, stopped before the shock reaches the
+    box faces), run with AREPO and GADGET-4 on the same ICs. The test definition goes into
+    `~/mm-reference/extra-examples/`, and its AREPO reference run is part of M5.
   - Gate: Galilean invariance, i.e. a boosted run matches an unboosted one.
 - [ ] **M6 Gravity coupling.**
   - Gate: an Evrard collapse (from `examples/G2-gassphere` ICs plus background cells) conserves energy,
@@ -447,7 +449,7 @@ cells added, adiabatic gas only.
   for baryon models compatible with GADGET-4's cooling/star formation, and **no reflective boundaries**
   (GADGET-4 has none). Go-ahead for M2 given.
 - Consequence of dropping the reflective boundaries: `shocktube_1d`, `interacting_blastwaves_1d`,
-  `mhd_shocktube_1d`, `noh_2d` and `noh_3d` cannot be repeated. Periodic replacements are proposed in M3
-  and M5 and need the user's confirmation.
+  `mhd_shocktube_1d`, `noh_2d` and `noh_3d` cannot be repeated and are dropped. The user confirmed the
+  two periodic replacement tests (M3: double shock tube, M5: 3D point explosion).
 - AREPO reference tests that remain repeatable with pure hydrodynamics: `wave_1d`, `gresho_2d`, `yee_2d`.
   Gravity only: `cosmo_box_gravity_only_3d`, `isolated_galaxy_collisionless_3d`.

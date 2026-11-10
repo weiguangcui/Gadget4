@@ -455,8 +455,8 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   2026-11-10: GADGET-4 has no such boundaries, so the mesh does not add them). Mesh runs are always
   periodic. Consequence: five of AREPO's examples cannot be repeated with GADGET-4:
   `shocktube_1d`, `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`, `noh_3d`. These are all
-  of AREPO's shock tests and its only 3D test of pure hydrodynamics. Periodic replacements are
-  proposed in `TODO_proposed.md` (M3, M5) so that shocks and 3D hydrodynamics are still tested.
+  of AREPO's shock tests and its only 3D test of pure hydrodynamics. Two periodic tests replace
+  them (confirmed by the user; `TODO_proposed.md`, M3 and M5).
 - **`TWODIMS`, `ONEDIMS`.** GADGET-4 defines `NUMDIMS` from these for the SPH kernels only. Under
   `VORONOI` they select `voronoi_2d.cc` / `voronoi_1d.cc`. Particles keep `z = 0` (and `y = 0`);
   the domain decomposition and tree work on such sets unchanged (confirmed in M1 with an SPH `ONEDIMS`
@@ -706,11 +706,13 @@ Confirmed by the user on 2026-11-10:
    GADGET-4's existing cooling and star-formation module.
 10. `REFLECTIVE_X/Y/Z` are not ported, because GADGET-4 has no such boundaries (section 11).
 
+11. The five examples that need reflective or inflow boundaries are dropped. Two periodic tests
+    replace them: a double shock tube in 1D (M3) and a point explosion in 3D (M5), each run with
+    AREPO and GADGET-4 on the same initial conditions (`TODO_proposed.md`).
+
 Still a proposal:
 
-11. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15).
-12. Periodic replacements for the shock tests and the 3D hydro test lost with item 10
-    (`TODO_proposed.md`, M3 and M5).
+12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15).
 
 
 18. M0 results
