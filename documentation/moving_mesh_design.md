@@ -83,11 +83,22 @@ ones) stop the build unless:
 - `PERIODIC` is set. The integer-position box then *is* the mesh box, as in AREPO where `BoxSize`
   always bounds the mesh. Open or reflecting hydro boundaries come from `REFLECTIVE_X/Y/Z`.
 - `DOUBLEPRECISION=1` is set (64-bit integer positions).
-- `LEAN`, `PRESSURE_ENTROPY_SPH`, `TIMEDEP_ART_VISC`, `IMPROVED_VELOCITY_GRADIENTS` and the SPH
-  kernel options are **not** set.
+- no SPH option is set: `PRESSURE_ENTROPY_SPH`, `IMPROVED_VELOCITY_GRADIENTS`,
+  `REUSE_HYDRO_ACCELERATIONS_FROM_PREVIOUS_STEP`, `VISCOSITY_LIMITER_FOR_LARGE_TIMESTEPS`, the kernel
+  options (`CUBIC_SPLINE_KERNEL`, `WENDLAND_C2/C4/C6_KERNEL`, `WENDLAND_BIAS_CORRECTION`), the
+  viscosity options (`TIMEDEP_ART_VISC`, `HIGH_ART_VISC_START`, `NO_SHEAR_VISCOSITY_LIMITER`),
+  `INITIAL_CONDITIONS_CONTAIN_ENTROPY` and the SPH-only outputs (`OUTPUT_ENTROPY`,
+  `OUTPUT_CHANGEOFENTROPY`, `OUTPUT_VISCOSITY_PARAMETER`).
+- `LEAN` is not set.
 - `RANDOMIZE_DOMAINCENTER` is not set. It shifts all integer positions by a random vector at every
   domain decomposition; cell centres of mass and reflective walls would have to follow. This can be
   lifted later.
+
+**`VORONOI` and SPH exclude each other (user requirement).** A binary contains exactly one hydro
+method. With `VORONOI` on, the SPH density loop, the SPH force loop, the artificial viscosity and the
+entropy initialisation (`sph/density.cc`, `sph/hydra.cc`, `sph/artificial_viscosity.cc`,
+`sph/init_entropy.cc`) are not compiled, and their member functions do not exist in the class, so no
+code path can call them by accident. Gas particles (type 0) are always mesh cells.
 
 With `VORONOI` off, no line of today's GADGET-4 changes behaviour. Every edit to an existing file
 sits behind `#ifdef VORONOI`.
@@ -124,7 +135,8 @@ commit.
 | `mesh/voronoi/voronoi_refinement.c`, `voronoi_derefinement.c` | same names, `.cc`        | M7        |
 | `domain/domain_DC_update.c`                  | not ported at first (section 6.3)         | M12?      |
 | `mesh/voronoi/voronoi_1d_spherical.c`        | not ported (D2: later)                    | M11       |
-| `hydro/mhd.c`, `riemann_hlld.c`, `scalars.c` | not ported (D2: later)                    | M11       |
+| `hydro/scalars.c`                            | `hydro/scalars.cc` (advected fields, section 13.1) | M5 |
+| `hydro/mhd.c`, `riemann_hlld.c`              | not ported (D2: later)                    | M11       |
 | `mesh/voronoi/voronoi_utils.c`               | not ported (slicing utilities, unused by the solver) | - |
 | gravity, domain, io, fof, subfind, ngbtree, mpi_utils, init | not ported: GADGET-4's own modules are used | - |
 
@@ -151,7 +163,8 @@ and `simulation.h` gets
       sph NgbTree;
     #endif
 
-Deriving from `sph` (with its SPH-only members compiled out under `VORONOI`) keeps
+Under `VORONOI` the base class `sph` shrinks to the tree infrastructure and the tree-based timestep
+walk; all SPH physics is compiled out (section 3.1). Deriving from it keeps
 `NgbTree.tree_based_timesteps()`, `treebuild`, `update_velocities` and every existing call site in
 `run.cc`, `init.cc`, `fof` and `subfind` unchanged. **DECISION 2:** keep the instance name `NgbTree`
 (smallest diff), or rename it for mesh builds?
@@ -324,6 +337,15 @@ fields. `data/sph_particle_data.h` becomes
 The type name stays `sph_particle_data`, so domain exchange, restart files, memory allocation,
 sorting and `debug_md5`, which treat `SphP` as opaque bytes, need no change.
 
+**Naming (user requirement: keep quantity names consistent with SPH).** A quantity that exists in
+both methods has the same name, the same units and the same accessor in both builds, so that a
+baryon model written against these names runs with either method (section 13.1). AREPO and
+GADGET-4 share an ancestor, so this costs nothing: `Density`, `Pressure`, `Csnd`, `Hsml`, `Sfr`,
+`Metallicity`, `MassMetallicity`, `Ne`, `CoolHeat`, `P[i].Mass`, `P[i].Vel` already have the same
+names in both codes. The one real difference is the thermal variable: SPH evolves `Entropy`, the
+mesh evolves `Energy` and keeps `Utherm`. Physics code must use the accessors, never these fields.
+AREPO's names are used only for quantities SPH does not have.
+
 `cell_data.h` contains (names as in AREPO's `main/allvars.h`):
 
 - conserved: `Energy`, `Momentum[3]`, `Volume`, `OldMass`; mass stays in `P[i].Mass`
@@ -435,6 +457,10 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
 - **Reflective / inflow-outflow** (`REFLECTIVE_X/Y/Z = 1 / 2`). Ported from AREPO: mirrored ghost
   points, `face_boundary_check`, `correct_for_reflective_boundaries` in the gradients, outflow
   flags. New option names are added to `Template-Config.sh` with AREPO's names.
+  These are part of AREPO's mesh code (they decide how ghost cells are made at the box faces), not a
+  separate module. Cosmological runs do not need them, but five of the reference tests the user
+  wants repeated do: `shocktube_1d`, `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`,
+  `noh_3d`. They are therefore kept, as a feature needed for the tests.
 - **`TWODIMS`, `ONEDIMS`.** GADGET-4 defines `NUMDIMS` from these for the SPH kernels only. Under
   `VORONOI` they select `voronoi_2d.cc` / `voronoi_1d.cc`. Particles keep `z = 0` (and `y = 0`);
   the domain decomposition and tree work on such sets unchanged (confirmed in M1 with an SPH `ONEDIMS`
@@ -472,7 +498,18 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   checkers.
 - **Restart.** `SphP` is dumped as bytes, so cell state is saved automatically. The mesh itself is
   not saved; after a restart it is rebuilt, and the connectivity starts empty (section 6.3).
-  The static-mesh case rebuilds the mesh once after restart, as AREPO does.
+  The static-mesh case rebuilds the mesh once after restart, as AREPO does. AREPO does the same:
+  its restart files hold the connectivity list but no tessellation (`io/restart.c`), and `run.c`
+  calls `create_mesh()` after a restart.
+- **Tracking cells over time.** Not saving the mesh loses nothing for tracking. The mesh is derived
+  data: it is fully determined by the positions of the mesh-generating points and is rebuilt at
+  every sync point anyway. A cell's identity is the `ParticleID` of its generating point, which is
+  in every snapshot and restart file. What does limit tracking is the method itself:
+  - A cell is not a fixed parcel of gas. Mass flows through its faces, so following an ID follows
+    the generating point, which follows the gas only approximately.
+  - Refinement creates cells with new IDs and derefinement removes cells.
+  Following the gas itself needs passive scalars (AREPO's `PASSIVE_SCALARS`, planned here as part of
+  section 13.1) or tracer particles (not in AREPO's public version; a possible later addition).
 - **IDs for new cells** come from `All.MaxID`, as GADGET-4's star formation does, and respect the
   configured ID width.
 
@@ -480,12 +517,14 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
 13. Other modules
 =================
 
-- **Cooling and star formation (D3).** `cooling_sfr` calls `get_utherm_from_entropy`,
-  `set_entropy_from_utherm` and sets `DtEntropy`. Under `VORONOI` these become: read `Utherm`;
-  write `Utherm` and adjust `Energy` by `m·a²·Δu`, as AREPO's `cooling.c` does. Star formation
-  converts or spawns star particles with GADGET-4's existing code; a cell that is converted is
-  removed from the gas list, and its volume is taken over by neighbours at the next mesh build
-  (AREPO's default without `SFR_KEEP_CELLS`). Done in M9.
+- **Cooling and star formation.** The user adds baryon models later and wants them to work the same
+  way with SPH and with the mesh (2026-11-10). The tests of this port use adiabatic gas only. What
+  this port provides is the interface of section 13.1. GADGET-4's existing `cooling_sfr` is the
+  first client: it calls `get_utherm_from_entropy`, `set_entropy_from_utherm` and sets `DtEntropy`;
+  through the interface these become: read `Utherm`; write `Utherm` and adjust `Energy` by
+  `m·a²·Δu`, as AREPO's `cooling.c` does. Star formation converts or spawns star particles with
+  GADGET-4's existing code; a cell that is converted is removed from the gas list, and its volume
+  is taken over by neighbours at the next mesh build (AREPO's default without `SFR_KEEP_CELLS`).
 - **FoF / SUBFIND.** They use gas `Density`, `Sfr`, thermal energy and `Hsml`. These read the cell
   fields under `VORONOI`. Done in M10.
 - **Light-cones, merger trees.** Light-cones: see section 8. Merger trees rely on stable IDs;
@@ -549,15 +588,94 @@ Parameters shared by name whose meaning follows the method under `VORONOI`: `Cou
 radius over signal speed), `DesNumNgb` and `MaxNumNgbDeviation` (only for the initial search-radius
 guess), `GasSoftFactor` (times the cell radius).
 
+13.1 Interface for baryon models
+--------------------------------
+
+Goal: a baryon model (cooling, star formation, feedback, black holes, chemistry) is written once
+and runs with SPH and with the mesh. The rules below are what makes that possible. **Proposal, to be
+confirmed by the user.**
+
+1. **Solver-neutral accessors.** Models read and change gas only through a small set of functions
+   that exist in both builds: specific internal energy (get, set, add), density, mass, velocity,
+   sound speed, a size (`Hsml`: smoothing length in SPH, cell radius on the mesh). In SPH they map to
+   `Entropy`; on the mesh to `Utherm` plus the conserved `Energy`. Models never touch `Entropy`,
+   `DtEntropy`, `Energy` or `Momentum` directly.
+2. **Sources change conserved quantities through one place.** Adding energy, momentum or mass to a
+   gas element goes through functions (`add energy`, `add momentum`, `add mass`) that keep conserved
+   and primitive variables consistent on the mesh and do the equivalent update in SPH.
+3. **Advected fields are registered, not hand-coded.** Metallicity, element abundances, dust and
+   similar per-mass fields are registered once in a table (AREPO's `scalar_init` in
+   `hydro/scalars.c`, part of the port). On the mesh the flux routine advects every registered field
+   with the mass flux, and refinement and derefinement split and merge it. In SPH the field simply
+   stays with the particle. Without this, metals would not move with the gas on the mesh.
+4. **Neighbour operations use the neighbour tree, not SPH internals.** Feedback deposition and
+   black-hole accretion need "the gas elements within radius r of this point, with weights". The
+   tree exists in both builds; a generic search with kernel weights is provided, independent of the
+   SPH density loop.
+5. **Gas elements appear and disappear.** Star formation may convert or spawn; on the mesh, cells
+   are also created and removed by refinement. Models must not keep indices or assume a fixed number
+   of gas elements, and must not assume constant gas mass per element (cell masses change by the
+   fluxes).
+6. **Same output names.** Model fields are written with the same dataset names in both builds.
+
+Differences between the methods that no interface can hide, to keep in mind when designing models:
+
+- **Decoupled winds.** Many SPH models (Simba among them) switch hydrodynamic forces off for wind
+  particles for a while. A mesh cell cannot be decoupled: it tiles space. On a mesh, winds must be a
+  separate collisionless particle type that later deposits its mass, momentum, energy and metals
+  into a cell (as in the Illustris model). A model that should run with both methods needs this
+  written as two small back-ends behind one call.
+- **Mass exchange.** Black-hole accretion and stellar mass loss can move arbitrary amounts of mass to
+  and from cells. In SPH, particles are usually swallowed whole or masses changed with care for the
+  kernel sums.
+- **Kernel-based estimates.** Quantities that SPH models take from the kernel sum (smoothed
+  densities of neighbours, velocity dispersion, shock or shear indicators from SPH gradients) need a
+  mesh counterpart. The mesh has good gradients (`Grad`) for this.
+- **Resolution.** Refinement gives control SPH lacks (target mass, Jeans criterion). Models that
+  assume one fixed gas mass must use the local cell mass.
+
 
 15. Memory
 ==========
 
 The tessellation arrays (`DP`, `DT`, `DTC`, `DTF`, `VF`, `DC`) are allocated with
 `Mem.mymalloc_movable` and grown with `Mem.myrealloc_movable`, using AREPO's growth factors
-(`mesh_alloc_facs`). They exist only between `create_mesh()` and `free_mesh()`, except `DC`. In 3D
-AREPO needs roughly 7 tetrahedra and 8 faces per point; with the per-cell state this is several
-hundred bytes per cell on top of `P` and `SphP`. The measured footprint is reported in M4 and M12.
+(`mesh_alloc_facs`). They exist only between `create_mesh()` and `free_mesh()`, except `DC`.
+
+**Estimate per gas cell in 3D** (counted from AREPO's structs with about 6.8 tetrahedra, 7.8 faces
+and 15.5 neighbours per cell; not measured yet):
+
+| Array | Bytes per cell | Lifetime |
+|-------|---------------|----------|
+| points `DP` (96 B each, plus ghost points) | about 100 | during the sync point |
+| tetrahedra `DT`, `DTC`, `DTF` (61 B each) | about 415 | during the sync point |
+| faces `VF` (about 52 B each) | about 400 | during the sync point |
+| connectivity `DC` (28 B per neighbour) | about 435 | permanent in AREPO |
+| cell state `SphP` (with gradients) | about 500 | permanent |
+
+So a moving-mesh cell needs roughly 2 kB at a sync point at which all cells are active, against
+roughly 0.3 kB for a GADGET-4 SPH particle. The mesh is the price of the method; AREPO has the same
+footprint. The measured footprint is reported in M4 and M12.
+
+**Ways to use less** (ordered by how little they deviate from AREPO):
+
+1. `OPTIMIZE_MEMORY_USAGE`, an option that exists in AREPO's source (65 places) though not in its
+   `Template-Config.sh`: points drop the cached mapped coordinates (48 B), circumcentres and face
+   data become `MyFloat`. With full double precision (`DOUBLEPRECISION=1`, required at first, D6)
+   only the 48 B per point are saved, at some CPU cost; with a single-precision `MyFloat` it would
+   be about 250 B per cell. It will be ported with the mesh (M4), because it is AREPO's own code.
+2. The mesh is built only for active cells and their neighbours (already AREPO's design), so the
+   peak occurs only at the sync points where everything is active.
+3. Do not keep `DC` between sync points (about 435 B per cell, permanently). This port already drops
+   it at each domain decomposition (section 6.3); dropping it always would trade memory for a slower
+   mesh build on partially active steps. To be decided with measurements in M12.
+4. Single precision for gradients and other secondary cell fields (AREPO's `MySingle`, about 100 B
+   per cell).
+5. Mixed precision (`DOUBLEPRECISION=2` with `POSITIONS_IN_64BIT`): halves most of the cell state and
+   makes item 1 effective. Not allowed at first (D6); a candidate for M12 once the port is validated
+   in double precision.
+6. The mesh does not change the footprint of dark matter and stars. GADGET-4's savings for them
+   (compact `particle_data` with integer positions, `IDS_32BIT`/`IDS_48BIT`) stay available.
 
 
 16. Deviations from AREPO planned so far
@@ -575,6 +693,10 @@ hundred bytes per cell on top of `P` and `SphP`. The measured footprint is repor
 17. Decisions needed before M2
 ==============================
 
+Items 1 to 5 were put to the user on 2026-11-10. The review of that day raised no objection to them
+and confirmed item 1 implicitly ("make sure the `VORONOI` option is incompatible with SPH"), so the
+proposals stand unless the user says otherwise.
+
 1. Master switch name `VORONOI` (section 3.1).
 2. Solver instance keeps the name `NgbTree` (section 3.3).
 3. Force a cell's gravity time bin down to its hydro time bin when gravity is not hierarchical, as
@@ -584,6 +706,18 @@ hundred bytes per cell on top of `P` and `SphP`. The measured footprint is repor
 5. Make `TREE_BASED_TIMESTEPS` an option under `VORONOI`, as in AREPO (section 9).
 6. Decisions D1 to D8 of `TODO_proposed.md` are still marked open; the defaults in brackets were
    assumed here.
+
+From the user's review of 2026-11-10:
+
+7. `VORONOI` and SPH exclude each other (section 3.1). **Decided by the user.**
+8. Shared quantities keep the same names as in SPH (section 7). **Decided by the user.**
+9. Baryon models come later, from the user, and must work with both methods; tests use adiabatic gas
+   only. **Decided by the user.** Proposed consequence: milestone M9 becomes "interface for baryon
+   models" (section 13.1) with GADGET-4's existing `cooling_sfr` as its first client, instead of
+   reproducing AREPO's star-formation examples. **To be confirmed.**
+10. `REFLECTIVE_X/Y/Z` are kept because five reference tests need them (section 11).
+    **To be confirmed** (the user's condition was "if this is not part of the moving mesh"; it is).
+11. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15). **Proposal.**
 
 
 18. M0 results

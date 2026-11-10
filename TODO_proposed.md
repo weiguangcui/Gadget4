@@ -226,8 +226,15 @@ The AI updates the progress log at the end of this file in every session.
     The user runs it for both codes on a larger server after the full implementation (decided 2026-11-10).
     Test definition: `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/`.
     The Santa Barbara cluster is not needed (user, 2026-11-10).
-- [ ] **M9 Cooling and star formation** (per D3), plus open gravity with a periodic mesh box.
-  - Gate: `cosmo_box_star_formation_3d` and `galaxy_merger_star_formation_3d` pass `check.py`.
+- [ ] **M9 Interface for baryon models** (design document, section 13.1), plus open gravity with a periodic mesh box.
+  **Proposal after the user's review of 2026-11-10, to be confirmed**: the user adds baryon models later
+  and wants them to work the same way with SPH and with the mesh; tests use adiabatic gas only.
+  - Solver-neutral accessors, registered advected fields (`hydro/scalars.c`), generic neighbour search.
+  - First client: GADGET-4's existing `cooling_sfr` runs with `VORONOI` through the interface.
+  - Gate: an advected scalar is conserved and moves with the gas (test to be written); a cooling box
+    gives the same temperature evolution with SPH and with the mesh.
+  - Before the review, the gate was: `cosmo_box_star_formation_3d` and
+    `galaxy_merger_star_formation_3d` pass `check.py`. These two examples are not gates any more.
   - The merger example's `create.py` runs AREPO itself with `ADDBACKGROUNDGRID` to turn SPH ICs into mesh ICs.
     Use those AREPO-made ICs for both codes unless `ADDBACKGROUNDGRID` is ported.
 - [ ] **M10 Analysis compatibility.** FoF/SUBFIND, lightcones and merger trees work on mesh runs.
@@ -410,3 +417,18 @@ cells added, adiabatic gas only.
 - Decisions needed before M2: design document, section 17, and D1 to D8 above.
 - No solver code yet. Nothing in `src/` was changed.
 
+### 2026-11-10: M1 review by the user (design document updated, M2 not started)
+
+- `VORONOI` and SPH exclude each other: with `VORONOI`, the SPH density and force code is not compiled
+  (section 3.1).
+- Shared quantities keep the same names as in SPH (section 7). They already agree between AREPO and
+  GADGET-4, except the thermal variable, which goes through accessors.
+- Restart: the mesh is not saved, as in AREPO; this does not affect tracking, because a cell is
+  identified by its particle ID. Following the gas itself needs passive scalars or tracers (section 12).
+- `REFLECTIVE_X/Y/Z` are part of the mesh code and are needed by five reference tests; kept, to be
+  confirmed by the user (section 11).
+- Memory: about 2 kB per cell at a full sync point against about 0.3 kB per SPH particle (counted, not
+  measured); ways to use less are listed in section 15.
+- New section 13.1: interface for baryon models that must work with both methods. M9 is re-scoped
+  accordingly (proposal).
+- Open: items 6 and 9 to 11 of section 17.
