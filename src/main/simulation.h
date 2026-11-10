@@ -38,6 +38,7 @@
 #include "../lightcone/lightcone.h"
 #include "../logs/logs.h"
 #include "../mergertree/mergertree.h"
+#include "../mesh/mesh.h"
 #include "../mpi_utils/mpi_utils.h"
 #include "../mpi_utils/setcomm.h"
 #include "../ngbtree/ngbtree.h"
@@ -65,7 +66,11 @@ class sim : public pinning, public test_io_bandwidth
   gwalk GravTree; /* get an instance of a gravitational tree */
 #endif
 
+#ifdef VORONOI
+  voronoi NgbTree; /* the moving-mesh solver; it contains the neighbour search tree */
+#else
   sph NgbTree; /* get an instance of a neighbour search tree */
+#endif
 
 #ifdef PMGRID
   pm PM{Communicator};
@@ -126,7 +131,9 @@ class sim : public pinning, public test_io_bandwidth
   void check_omega(void);
 #endif
 
+#ifndef VORONOI
   void setup_smoothinglengths(void);
+#endif
   void recreate_unique_ids(void);
   void test_id_uniqueness(void);
   int check_for_interruption_of_run(void);
@@ -169,7 +176,9 @@ class sim : public pinning, public test_io_bandwidth
   void gravity_pm(int timebin);
   void gravity_set_oldacc(int timebin);
 
+#ifndef VORONOI
   void hydro_force(int step_indicator);
+#endif
   void compute_grav_accelerations(int timebin);
 #ifdef FORCETEST_TESTFORCELAW
   void gravity_forcetest_testforcelaw(void);

@@ -349,6 +349,13 @@ int simparticles::drift_particle(particle_data *P, sph_particle_data *SphP, inte
   for(int j = 0; j < 3; j++)
     posdiff[j] = P->Vel[j] * dt_drift;
 
+#ifdef VORONOI
+  /* a mesh-generating point moves with the vertex velocity of its cell, not with the fluid velocity */
+  if(P->getType() == 0)
+    for(int j = 0; j < 3; j++)
+      posdiff[j] = SphP->VelVertex[j] * dt_drift;
+#endif
+
   MyIntPosType delta[3];
   pos_to_signedintpos(posdiff, (MySignedIntPosType *)delta);
 
@@ -357,6 +364,7 @@ int simparticles::drift_particle(particle_data *P, sph_particle_data *SphP, inte
 
   constrain_intpos(P->IntPos); /* will only do something if we have a stretched box */
 
+#ifndef VORONOI /* cells are not predicted in time: their fluid state changes only at synchronization points */
   if(P->getType() == 0)
     {
       double dt_hydrokick, dt_entr, dt_gravkick;
@@ -397,6 +405,7 @@ int simparticles::drift_particle(particle_data *P, sph_particle_data *SphP, inte
 
       SphP->set_thermodynamic_variables();
     }
+#endif
 
   P->Ti_Current = time1;
 

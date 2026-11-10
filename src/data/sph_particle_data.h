@@ -14,6 +14,11 @@
 
 #include "gadgetconfig.h"
 
+#ifdef VORONOI
+/* moving-mesh hydrodynamics: sph_particle_data holds the data of a Voronoi cell */
+#include "../data/cell_data.h"
+#else
+
 #include "../data/constants.h"
 #include "../data/dtypes.h"
 #include "../data/intposconvert.h"
@@ -158,5 +163,7 @@ struct sph_particle_data : public sph_particle_data_hydrocore
   void set_viscosity_coefficient(double dt);
 #endif
 };
+
+#endif /* #ifdef VORONOI #else */
 
 #endif

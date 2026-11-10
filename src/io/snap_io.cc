@@ -93,8 +93,10 @@ void snap_io::init_basic(simparticles *Sp_ptr)
   init_field("RHO ", "Density", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, 1, A_SPHP, &Sp->SphP[0].Density, NULL, GAS_ONLY, 1,
              -3., 2., -3., 1., 0., All.UnitDensity_in_cgs);
 
+#ifndef VORONOI /* cells have no smoothing length */
   init_field("HSML", "SmoothingLength", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, 1, A_SPHP, &Sp->SphP[0].Hsml, NULL, GAS_ONLY,
              1, 1., -1., 1., 0., 0., All.UnitLength_in_cm);
+#endif
 
 #ifdef OUTPUT_ACCELERATION
 #ifdef OUTPUT_ACCELERATIONS_IN_HALF_PRECISION
@@ -109,9 +111,11 @@ void snap_io::init_basic(simparticles *Sp_ptr)
              -1, 0, 2, All.UnitVelocity_in_cm_per_s * All.UnitVelocity_in_cm_per_s / All.UnitLength_in_cm);
 #endif
 
+#ifndef VORONOI /* cells have no hydrodynamical acceleration: they are updated by fluxes */
   /* hydro acceleration */
   init_field("HACC", "HydroAcceleration", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, 3, A_SPHP, &Sp->SphP[0].HydroAccel, 0,
              GAS_ONLY, 0, 0, 0, 0, 0, 0, 0);
+#endif
 #endif
 
 #ifdef STARFORMATION

@@ -238,6 +238,37 @@ struct global_data_all_processes : public parameters
 
   double CourantFac; /**< SPH-Courant factor */
 
+#ifdef VORONOI
+  /* parameters of the moving-mesh solver, names and meanings as in AREPO */
+  double MinGasTemp;                           /*!< may be used to set a floor for the gas temperature */
+  double MinimumDensityOnStartUp;              /*!< lower limit for the density of cells after reading the initial conditions */
+  double LimitUBelowThisDensity;               /*!< density threshold for the upper limit of the thermal energy */
+  double LimitUBelowCertainDensityToThisValue; /*!< upper limit of the thermal energy per unit mass below this density */
+
+#ifndef VORONOI_STATIC_MESH
+#ifdef REGULARIZE_MESH_FACE_ANGLE
+  double CellMaxAngleFactor;
+#else
+  double CellShapingFactor;
+#endif
+  double CellShapingSpeed;
+#endif
+
+#ifdef REFINEMENT
+  double ReferenceGasPartMass;
+  double TargetGasMass;
+  double TargetGasMassFactor;
+  int RefinementCriterion;
+  int DerefinementCriterion;
+#endif
+
+#ifdef REFINEMENT_VOLUME_LIMIT
+  double MaxVolumeDiff;
+  double MinVolume;
+  double MaxVolume;
+#endif
+#endif /* #ifdef VORONOI */
+
   int CPU_TimeBinCountMeasurements[TIMEBINS];
   double CPU_TimeBinMeasurements[TIMEBINS][NUMBER_OF_MEASUREMENTS_TO_RECORD];
 

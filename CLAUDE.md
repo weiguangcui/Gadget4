@@ -48,6 +48,13 @@ Build an example (there is no `python` on this machine, only `python3`):
 - every option in `Template-Config.sh` is documented in `documentation/04_config-options.md`,
 - every `add_param` parameter is documented in `documentation/05_parameterfile.md`.
 
+`constants.h` stops the build for mesh options whose code is not ported yet. Take an option off that
+list in the milestone that ports it. `clang-format` is not installed on this machine: format by hand
+in the style of `.clang-format`.
+
+Mesh builds need `VORONOI`, `PERIODIC` and `DOUBLEPRECISION=1` in `Config.sh`. For a build outside the
+examples, `DIR` may be any directory that holds a `Config.sh` (the build goes to `DIR/build`).
+
 ## Reference data (outside the repository): `~/mm-reference/`
 
 | Path | Content |

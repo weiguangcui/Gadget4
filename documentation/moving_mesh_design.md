@@ -2,7 +2,8 @@ Moving-mesh hydrodynamics in GADGET-4: design
 =============================================
 
 Status: **reviewed by the user on 2026-11-10 (milestone M1)**; decisions are listed in section 17.
-No solver code exists yet.
+The skeleton of milestone M2 exists (section 19): the switch, the cell structure, the solver class with
+placeholders, the options and parameters. The mesh construction and the solver are not ported yet.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -103,6 +104,18 @@ code path can call them by accident. Gas particles (type 0) are always mesh cell
 With `VORONOI` off, no line of today's GADGET-4 changes behaviour. Every edit to an existing file
 sits behind `#ifdef VORONOI`.
 
+Further checks added in M2 (`data/constants.h`):
+
+- A mesh option without `VORONOI` stops the build.
+- A mesh option whose code is not ported yet stops the build. The list shrinks with every milestone;
+  after M2 it holds `RIEMANN_HLLC`, `REGULARIZE_MESH_CM_DRIFT`, `TREE_BASED_TIMESTEPS`,
+  `JEANS_REFINEMENT`, `READ_MASS_AS_DENSITY_IN_INPUT`, `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`,
+  `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_CSND`.
+  Without this list such an option would be accepted and silently ignored.
+- Temporary: `VORONOI` cannot be combined with `LIGHTCONE` (until M10), `FOF`/`SUBFIND` (M10),
+  `COOLING`/`STARFORMATION` (M9) and `ADAPTIVE_HYDRO_SOFTENING` (M6). Each check is removed by the
+  milestone that ports the coupling.
+
 3.2 New directories and files
 -----------------------------
 
@@ -164,7 +177,9 @@ and `simulation.h` gets
     #endif
 
 Under `VORONOI` the base class `sph` shrinks to the tree infrastructure and the tree-based timestep
-walk; all SPH physics is compiled out (section 3.1). Deriving from it keeps
+walk; all SPH physics is compiled out (section 3.1). (After M2 the class is empty under `VORONOI`:
+the timestep walk in `time_integration/timestep_treebased.cc` is not compiled either and returns
+with `TREE_BASED_TIMESTEPS` in M5.) Deriving from it keeps
 `NgbTree.tree_based_timesteps()`, `treebuild`, `update_velocities` and every existing call site in
 `run.cc`, `init.cc`, `fof` and `subfind` unchanged. **DECISION 2:** keep the instance name `NgbTree`
 (smallest diff), or rename it for mesh builds?
@@ -215,8 +230,8 @@ point of the cycle. GADGET-4's two SPH slots map onto AREPO's two flux half-step
 | statistics, snapshot, end-of-run test            | unchanged                         | unchanged                                                  |
 | `find_timesteps_and_do_gravity_step_first_half()`| gravity time bins, half kick      | unchanged, plus momentum/energy update for cells           |
 | `find_hydro_timesteps()`                         | tree-based + Courant              | tree-based + AREPO's `get_timestep_hydro` (section 9)      |
-| `do_hydro_step_first_half()`                     | SPH forces, half kick             | `exchange_primitive_variables()`, `calculate_gradients()`, `set_vertex_velocities()`, `update_velocities()`, `exchange_primitive_variables_and_gradients()`, `compute_interface_fluxes()` (weight 1/2), `do_derefinements_and_refinements()`, `free_mesh()` |
-| `NgbTree.update_velocities()`                    | node velocity bounds              | same, using vertex velocities                              |
+| `do_hydro_step_first_half()`                     | SPH forces, half kick             | `exchange_primitive_variables()`, `calculate_gradients()`, `set_vertex_velocities()`, `exchange_primitive_variables_and_gradients()`, `compute_interface_fluxes()` (weight 1/2), `do_derefinements_and_refinements()`, `free_mesh()` |
+| `NgbTree.update_velocities()`                    | node velocity bounds              | same, using vertex velocities. AREPO calls it right after `set_vertex_velocities()`; here it stays at GADGET-4's place after the first half-step and is called once (nothing in between uses the tree) |
 
 Differences in order that need care:
 
@@ -259,7 +274,9 @@ Consequences:
   see identical point coordinates. This is required for a consistent mesh across task boundaries.
 - `SphP.Center` (centre of mass) stays a double triple as in AREPO.
 - GMP is added to the build: `GMP_INCL`/`GMP_LIBS` in `Makefile` and `buildsystem/Makefile.path.*`,
-  linked only when `VORONOI` is set and the run is not 1D.
+  linked only when `VORONOI` is set and the run is not 1D. Done in M2: the `Makefile` adds `-lgmp`;
+  `GMP_INCL`/`GMP_LIBS` for a non-standard location can be set in the path file of the system
+  (so far only `Makefile.path.ubuntu` names them).
 
 
 6. Communication
@@ -365,6 +382,26 @@ cell semantics.
 cells: `Hsml` (set to the cell radius), `VelPred[3]` (a copy of the fluid velocity) and `Csnd`. These
 are what the tree-based timestep walk needs (section 9).
 
+**Open point found in M2: the meaning of `Hsml` for cells.** The text above uses one field for two
+things: AREPO's `SphP.Hsml` is the search radius of the ghost search (it is enlarged until the mesh
+is complete and is usually larger than the cell), while the tree-based timestep, the gravitational
+softening and the interface for baryon models (section 13.1) want the cell radius
+`(3V/4π)^{1/3}`. The M2 code keeps AREPO's meaning for the field. Proposal (section 17): the field
+stays the search radius, as in AREPO, and the cell radius is computed from `Volume` by an accessor
+(AREPO's `get_cell_radius`), which the timestep walk, the softening and the baryon interface use.
+
+Details of the M2 implementation (`data/cell_data.h`):
+
+- `CurrentMaxTiStep` and `Csnd` always exist. In AREPO they exist only with `TREE_BASED_TIMESTEPS`;
+  GADGET-4's tree build reads `Csnd` in every configuration.
+- Fields of AREPO options that are not ported are left out (`MHD`, `PASSIVE_SCALARS`,
+  `REFINEMENT_HIGH_RES_GAS`, `ADDBACKGROUNDGRID`), as are the struct variants of
+  `OPTIMIZE_MEMORY_USAGE`, `DOUBLE_STENCIL` and `TETRA_INDEX_IN_FACE` in `mesh/mesh.h` and
+  `mesh/voronoi/voronoi.h`. They are added together with the option.
+- `get_utherm_from_entropy()` returns `Utherm` for cells; `set_entropy_from_utherm()` has no cell
+  version yet (it must also change the conserved `Energy`; M9). Snapshot I/O reads and writes
+  `InternalEnergy` from and to `Utherm`.
+
 Files outside `src/mesh` and `src/hydro` that touch SPH-specific fields and need an `#ifdef VORONOI`
 branch:
 
@@ -399,6 +436,13 @@ branch:
 - `ngbtree` node bounds: `vmin/vmax` are built from `VelVertex` instead of `P.Vel`
   (`ngbtree_build.cc`, `update_velocities`), so node drift stays conservative. `MaxHsml` holds the
   ghost-search radius bound; `MaxDtHsml` is zero.
+  **Correction (M2):** replacing the bounds is not enough. AREPO's tree nodes carry two sets of
+  velocity bounds: `vertex_vmin/vertex_vmax` from `VelVertex`, used to drift the node extent, and
+  `vmin/vmax` from the fluid velocity, used by the tree-based timestep (`ngbtree/ngbtree.c`,
+  `timestep_treebased.c`). GADGET-4's `ngbnode` has one set, which serves both purposes in SPH
+  because particles move with the fluid velocity. Under `VORONOI` the node needs both sets when
+  `TREE_BASED_TIMESTEPS` is on. To be done with the ghost search (M4) and the timestep walk (M5);
+  the M2 code does not touch the bounds.
 - Light-cone crossing tests use the drift velocity, hence `VelVertex` for cells. Until M10,
   `LIGHTCONE` together with `VORONOI` is a build error.
 
@@ -546,7 +590,7 @@ New compile-time options (all only meaningful with `VORONOI`):
 | `REGULARIZE_MESH_CM_DRIFT`, `REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED`, `REGULARIZE_MESH_FACE_ANGLE` | yes | M3/M5 |
 | `TREE_BASED_TIMESTEPS` | yes (DECISION 5) | M5 |
 | `READ_MASS_AS_DENSITY_IN_INPUT` | yes | M3 |
-| `REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`, `REFINEMENT_VOLUME_LIMIT`, `JEANS_REFINEMENT` | yes | M7 |
+| `REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`, `REFINEMENT_VOLUME_LIMIT`, `JEANS_REFINEMENT=<n>` | yes | M7 |
 | `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`, `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_SURFACE_AREA`, `OUTPUT_MESH_FACE_ANGLE`, `OUTPUT_CSND` | yes | as needed |
 | `DOUBLE_STENCIL`, `EXTENDED_GHOST_SEARCH`, `TETRA_INDEX_IN_FACE`, `OPTIMIZE_MESH_MEMORY_FOR_REFINEMENT` | yes | if needed |
 
@@ -578,6 +622,23 @@ New run-time parameters, AREPO names: `CellShapingSpeed`, `CellShapingFactor`,
 `RefinementCriterion`, `DerefinementCriterion`, `MaxVolume`, `MinVolume`, `MaxVolumeDiff`. Each is
 registered only when its option is set and is documented in `documentation/05_parameterfile.md` in
 the same commit (the build enforces this).
+
+Registered in M2 (`data/allvars.cc`), with the conditions of AREPO's `io/parameters.c`:
+
+| Parameter | Exists when | Changeable on restart |
+|-----------|-------------|-----------------------|
+| `MinGasTemp` | `VORONOI` | no |
+| `MinimumDensityOnStartUp`, `LimitUBelowThisDensity`, `LimitUBelowCertainDensityToThisValue` | `VORONOI` | yes |
+| `CellShapingSpeed` | not `VORONOI_STATIC_MESH` | yes |
+| `CellShapingFactor` | not `VORONOI_STATIC_MESH`, not `REGULARIZE_MESH_FACE_ANGLE` | yes |
+| `CellMaxAngleFactor` | not `VORONOI_STATIC_MESH`, with `REGULARIZE_MESH_FACE_ANGLE` | yes |
+| `ReferenceGasPartMass`, `TargetGasMassFactor`, `RefinementCriterion`, `DerefinementCriterion` | `REFINEMENT_SPLIT_CELLS` or `REFINEMENT_MERGE_CELLS` | no |
+| `MaxVolumeDiff`, `MinVolume`, `MaxVolume` | `REFINEMENT_VOLUME_LIMIT` | no |
+
+"Changeable on restart" follows AREPO's `io/restart.c`. The SPH parameter `ArtBulkViscConst` is not
+registered under `VORONOI` (AREPO has none). `JEANS_REFINEMENT` takes a value in AREPO's code (the
+number of cells per Jeans length), although AREPO's `Template-Config.sh` lists it without one; the
+GADGET-4 template gives `JEANS_REFINEMENT=4`.
 
 Parameters shared by name whose meaning follows the method under `VORONOI`: `CourantFac` (cell
 radius over signal speed), `DesNumNgb` and `MaxNumNgbDeviation` (only for the initial search-radius
@@ -713,6 +774,8 @@ Confirmed by the user on 2026-11-10:
 Still a proposal:
 
 12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15).
+13. `SphP.Hsml` of a cell stays AREPO's ghost-search radius; the cell radius comes from an accessor
+    that computes it from the volume (section 7, open point found in M2).
 
 
 18. M0 results
@@ -720,3 +783,46 @@ Still a proposal:
 
 See the progress log in `TODO_proposed.md` for the environment, the AREPO reference results and the
 SPH regression baseline.
+
+
+19. M2 skeleton
+===============
+
+What exists after M2 (2026-11-10):
+
+| Piece | Where |
+|-------|-------|
+| master switch and configuration checks | `Template-Config.sh`, `data/constants.h` |
+| cell structure in place of the SPH particle structure | `data/cell_data.h`, switch in `data/sph_particle_data.h` |
+| AREPO's mesh data types | `mesh/mesh.h`, `mesh/voronoi/voronoi.h` |
+| solver class `voronoi`, instantiated as `sim::NgbTree` | `mesh/mesh.h`, `main/simulation.h` |
+| start-up `mesh_init()` and placeholders for the solver functions | `mesh/mesh.cc` |
+| calls of the solver functions in the main loop (section 4) | `main/run.cc`, `time_integration/kicks.cc` |
+| drift of mesh-generating points with `VelVertex` (section 8) | `time_integration/predict.cc` |
+| parameters | `data/allvars.h`, `data/allvars.cc` |
+| GMP | `Makefile`, `buildsystem/Makefile.path.ubuntu` |
+| SPH sources left out of `VORONOI` builds | `Makefile` (`sph/*.cc`, `time_integration/timestep_treebased.cc`) |
+
+Behaviour of a `VORONOI` build after M2:
+
+- Without gas it runs like the plain code: a small cosmological box of dark matter gave bitwise
+  identical snapshots with and without `VORONOI`.
+- With gas it stops in `mesh_init()` with a message that the solver is not ported. Every placeholder
+  (`create_mesh()`, `compute_interface_fluxes()`, ...) returns if there is no gas and stops the run
+  otherwise, so no code path can treat gas without a solver.
+- `get_timestep_hydro()` for cells is a placeholder that stops the run.
+
+Points for the next milestones that came up in M2:
+
+- **Domain decomposition at step 0.** GADGET-4 does an extra domain decomposition inside
+  `do_hydro_step_first_half()` at the first step, i.e. between the mesh construction and the first
+  flux half-step of that sync point. It reorders the cells and would invalidate the mesh. M3 must
+  either skip it under `VORONOI` or rebuild the mesh after it.
+- **First pass of the loop.** GADGET-4 enters its loop at the "second half" position, so the first
+  call of `compute_interface_fluxes()` happens with time bins of zero length and must not change the
+  cells (section 4, "Start-up"). To be verified in M3.
+- **Two velocity bounds in the tree nodes** (section 8) and **the meaning of `Hsml`** (section 7).
+- `OUTPUT_VELOCITY_GRADIENT` still refers to the SPH option `IMPROVED_VELOCITY_GRADIENTS` in
+  `io/snap_io.cc`; the cell output fields are added with the solver (M3 and M5).
+- `clang-format` is not installed on this machine; the M2 code was formatted by hand in the style of
+  `.clang-format`.

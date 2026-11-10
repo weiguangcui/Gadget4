@@ -113,6 +113,15 @@ typedef double MyNgbTreeFloat;
 #endif
 #endif
 
+#ifdef VORONOI
+/* AREPO's type for cell quantities of secondary accuracy: single precision unless everything is in double precision */
+#if defined(DOUBLEPRECISION) && (DOUBLEPRECISION == 1)
+typedef double MySingle;
+#else
+typedef float MySingle;
+#endif
+#endif
+
 #ifdef ENLARGE_DYNAMIC_RANGE_IN_TIME
 typedef long long integertime;
 #define TIMEBINS 60

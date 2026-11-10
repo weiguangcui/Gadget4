@@ -42,7 +42,9 @@ void sim::find_hydro_timesteps(void)
 
   All.set_cosmo_factors_for_current_time();
 
+#ifndef VORONOI /* for cells, the tree-based criterion returns as the option TREE_BASED_TIMESTEPS */
   NgbTree.tree_based_timesteps();
+#endif
 
   TIMER_START(CPU_TIMELINE);
 
@@ -87,7 +89,9 @@ void sim::find_global_timesteps(void)
 {
   All.set_cosmo_factors_for_current_time();
 
+#ifndef VORONOI /* for cells, the tree-based criterion returns as the option TREE_BASED_TIMESTEPS */
   NgbTree.tree_based_timesteps();
+#endif
 
   TIMER_START(CPU_TIMELINE);
 
@@ -271,6 +275,15 @@ integertime simparticles::get_timestep_pm(void)
 }
 #endif
 
+#ifdef VORONOI
+integertime simparticles::get_timestep_hydro(int p /*!< cell index */)
+{
+  /* placeholder: the timestep criterion of cells (AREPO's get_timestep_hydro) is not ported yet */
+  Terminate("VORONOI: get_timestep_hydro() is not ported yet");
+
+  return 0;
+}
+#else
 integertime simparticles::get_timestep_hydro(int p /*!< particle index */)
 {
   if(P[p].getType() != 0)
@@ -374,6 +387,7 @@ integertime simparticles::get_timestep_hydro(int p /*!< particle index */)
 
   return ti_step;
 }
+#endif /* #ifdef VORONOI #else */
 
 #if defined(PMGRID) && defined(PERIODIC) && !defined(TREEPM_NOTIMESPLIT)
 void simparticles::find_long_range_step_constraint(void)

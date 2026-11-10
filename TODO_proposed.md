@@ -195,7 +195,7 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - Include a table mapping each AREPO file/function to its GADGET-4 location.
   - Include a table mapping each AREPO global (`P`, `SphP`, `Mesh`, `DC`, `All`, `ThisTask`, `NTask`) to a GADGET-4 member.
   - **Stop for user review.**
-- [ ] **M2 Skeleton.**
+- [x] **M2 Skeleton.** Done 2026-11-10; see the progress log and the design document, section 19.
   - Master switch.
   - Empty mesh solver class as a `sim` member, like `sph NgbTree`.
   - GMP in the build system.
@@ -453,3 +453,60 @@ cells added, adiabatic gas only.
   two periodic replacement tests (M3: double shock tube, M5: 3D point explosion).
 - AREPO reference tests that remain repeatable with pure hydrodynamics: `wave_1d`, `gresho_2d`, `yee_2d`.
   Gravity only: `cosmo_box_gravity_only_3d`, `isolated_galaxy_collisionless_3d`.
+
+### 2026-11-10: M2 Skeleton
+
+**What changed.**
+- Master switch `VORONOI` with compile-time checks in `src/data/constants.h`: needs `PERIODIC` and
+  `DOUBLEPRECISION=1`; excludes `LEAN`, `RANDOMIZE_DOMAINCENTER` and every SPH option; mesh options need
+  `VORONOI`.
+- New files: `src/data/cell_data.h` (AREPO's cell structure, under the type name `sph_particle_data`),
+  `src/mesh/mesh.h` and `src/mesh/voronoi/voronoi.h` (AREPO's mesh data types and the solver class
+  `voronoi`), `src/mesh/mesh.cc` (`mesh_init()` and placeholders).
+- `sim::NgbTree` is a `voronoi` object under `VORONOI`. The main loop calls the solver functions under
+  their AREPO names at the places of the design document, section 4. They are placeholders: they return
+  if there is no gas and stop the run otherwise.
+- With `VORONOI` no SPH source is compiled (`sph/density.cc`, `hydra.cc`, `init_entropy.cc`,
+  `artificial_viscosity.cc`, `time_integration/timestep_treebased.cc`).
+- GMP: the `Makefile` links `-lgmp` for `VORONOI` builds except with `ONEDIMS`.
+- 20 options in `Template-Config.sh` and 14 parameters in `allvars.cc`, documented in
+  `documentation/04_config-options.md` and `05_parameterfile.md` and mirrored into `docs/`.
+- All edits to existing source files are additions behind `#ifdef VORONOI` / `#ifndef VORONOI`; no
+  existing line was changed.
+
+**Gate.**
+
+| Check | Result |
+|-------|--------|
+| plain `make`, switch off: all 8 examples | build |
+| SPH regression `G2-gassphere` (4 ranks) against the M0 baseline | 16 of 16 snapshots bitwise identical |
+| plain `make`, switch on: 3D; 3D with PM, N-GenIC, static mesh and output options; 3D with FMM, hierarchical gravity and refinement options; 2D; 1D | build |
+| GMP | linked in 2D and 3D, not in 1D |
+
+**Further checks** (not part of the gate).
+- A `VORONOI` binary without gas (N-GenIC box, 32^3 dark-matter particles, PM grid 64, 4 ranks,
+  a = 0.0156 to 0.06, 4 snapshots) gives snapshots bitwise identical to the same configuration without
+  `VORONOI`.
+- The same configuration with `GENERATE_GAS_IN_ICS` stops in `mesh_init()` with the message that the
+  solver is not ported.
+- Rejected at build time, as intended: `VORONOI` without `PERIODIC`; `VORONOI` with `DOUBLEPRECISION=2`;
+  `VORONOI` with `FOF` or `PRESSURE_ENTROPY_SPH`; `VORONOI_STATIC_MESH` without `VORONOI`;
+  `VORONOI` with `RIEMANN_HLLC` (not ported yet).
+
+**State of a `VORONOI` build.** It can run simulations without gas only. Until their milestones it
+cannot be combined with `COOLING`, `FOF`/`SUBFIND`, `LIGHTCONE` and `ADAPTIVE_HYDRO_SOFTENING`, and
+the options that have no code yet stop the build (design document, section 3.1).
+
+**Open issues for the next milestones** (design document, section 19).
+- GADGET-4's extra domain decomposition at step 0 lies between the mesh construction and the first flux
+  half-step; M3 must skip it under `VORONOI` or rebuild the mesh.
+- AREPO's tree nodes hold two velocity bounds (vertex and fluid); the design named only one
+  (section 8, corrected). Needed in M4/M5.
+- **Question for the user:** the meaning of `SphP.Hsml` for cells (design document, section 7 and
+  section 17, item 13). Proposal: keep AREPO's meaning (ghost-search radius) and get the cell radius
+  from an accessor. Not needed before M4.
+- `clang-format` is not installed on this machine; new code was formatted by hand.
+
+**Deviations from AREPO.** None in behaviour. In the data structures, `CurrentMaxTiStep` and `Csnd`
+exist in every configuration (AREPO: only with `TREE_BASED_TIMESTEPS`), and the struct variants of
+options that are not offered are left out (design document, section 7).

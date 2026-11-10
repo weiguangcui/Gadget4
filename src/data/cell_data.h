@@ -1,0 +1,146 @@
+/*!
+ * \copyright   This file is part of the public version of the AREPO code.
+ * \copyright   Copyright (C) 2009-2019, Max-Planck Institute for Astrophysics
+ * \copyright   Developed by Volker Springel (vspringel@MPA-Garching.MPG.DE) and
+ *              contributing authors.
+ * \copyright   Arepo is free software: you can redistribute it and/or modify
+ *              it under the terms of the GNU General Public License as published by
+ *              the Free Software Foundation, either version 3 of the License, or
+ *              (at your option) any later version.
+ *
+ *              Arepo is distributed in the hope that it will be useful,
+ *              but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *              MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *              GNU General Public License for more details.
+ *
+ *              A copy of the GNU General Public License is available under
+ *              LICENSE as part of this program.  See also
+ *              <https://www.gnu.org/licenses/>.
+ *
+ * \file        src/data/cell_data.h
+ * \brief       defines the structure holding the hydrodynamic data of a single Voronoi cell
+ * \details     Ported to GADGET-4 from AREPO (public version, commit 351aa81):
+ *              struct sph_particle_data of src/main/allvars.h and struct grad_data of src/mesh/mesh.h.
+ *
+ *              With VORONOI this file takes the place of the SPH content of sph_particle_data.h. The type
+ *              names stay sph_particle_data and sph_particle_data_hydrocore, so that the domain
+ *              decomposition, the restart files and the memory handling, which treat the structure as
+ *              opaque bytes, are unchanged. Quantities that also exist in SPH keep their SPH names
+ *              (documentation/moving_mesh_design.md, section 7).
+ *
+ *              Not ported (yet): the fields of AREPO's MHD, PASSIVE_SCALARS, REFINEMENT_HIGH_RES_GAS and
+ *              ADDBACKGROUNDGRID options.
+ */
+
+#ifndef CELL_DATA_H
+#define CELL_DATA_H
+
+#include "gadgetconfig.h"
+
+#include <math.h>
+
+#include "../data/constants.h"
+#include "../data/dtypes.h"
+
+/*! gradients of the primitive variables of a cell (AREPO: mesh.h) */
+struct grad_data
+{
+  MySingle drho[3];
+
+  MySingle dvel[3][3];
+  MySingle dpress[3];
+};
+
+/*! In this structure, the cell variables are put that GADGET-4's neighbour tree ships to other tasks
+ *  (tree_fetch_foreign_nodes). The mesh code itself does not use this mechanism; it exchanges cell
+ *  data explicitly (struct primexch in mesh.h).
+ */
+struct sph_particle_data_hydrocore
+{
+  MySingle Hsml;      /*!< auxiliary search radius for points around a delaunay triangle */
+  MyFloat VelPred[3]; /*!< copy of the fluid velocity P.Vel (GADGET-4's tree-based timestep walk reads it under this name) */
+  MySingle Csnd;      /*!< sound speed */
+};
+
+/*! Holds the data that is stored for each cell in addition to the collisionless variables. */
+struct sph_particle_data : public sph_particle_data_hydrocore
+{
+  /* conserved variables */
+  MyFloat Energy;
+  MyFloat Momentum[3];
+  MyFloat Volume;
+  MyFloat OldMass;
+
+  /* primitive variables */
+  MyFloat Density;
+  MyFloat Pressure; /*!< current pressure */
+  MySingle Utherm;
+
+#ifdef HIERARCHICAL_GRAVITY
+  MySingle FullGravAccel[3];
+#endif
+
+  /* variables for mesh  */
+  MyDouble Center[3];    /*!< center of mass of cell */
+  MySingle VelVertex[3]; /*!< current vertex velocity (primitive variable) */
+
+  MySingle MaxDelaunayRadius;
+  MySingle SurfaceArea;
+
+#if defined(REGULARIZE_MESH_FACE_ANGLE) || defined(OUTPUT_MESH_FACE_ANGLE)
+  MySingle MaxFaceAngle;
+#endif
+
+  MySingle ActiveArea;
+
+#if defined(OUTPUT_DIVVEL)
+  MyFloat DivVel; /*!< divergence of the velocity field */
+#endif
+
+#if defined(REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED) || defined(OUTPUT_CURLVEL)
+  MySingle CurlVel; /*!< magnitude of the curl of the velocity field */
+#endif
+
+  MySingle CurrentMaxTiStep;
+
+#ifdef OUTPUT_SURFACE_AREA
+  int CountFaces;
+#endif
+
+#if defined(REFINEMENT_SPLIT_CELLS)
+  MySingle MinimumEdgeDistance;
+#endif
+
+  struct grad_data Grad;
+
+  int first_connection;
+  int last_connection;
+
+#ifdef REFINEMENT_SPLIT_CELLS
+  MySingle SepVector[3];
+#endif
+
+#ifdef REFINEMENT_VOLUME_LIMIT
+  MyFloat MinNgbVolume;
+#endif
+
+  double TimeLastPrimUpdate;
+
+  /* accessors that generic GADGET-4 code calls on SphP */
+
+  inline MyFloat get_sound_speed(void)
+  {
+    MyFloat csnd;
+
+    if(Density > 0)
+      csnd = sqrt(static_cast<MyReal>(GAMMA) * Pressure / Density);
+    else
+      csnd = 0;
+
+    return csnd;
+  }
+
+  inline MyFloat get_Hsml() { return Hsml; }
+};
+
+#endif

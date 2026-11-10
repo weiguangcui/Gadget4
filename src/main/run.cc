@@ -134,6 +134,13 @@ void sim::run(void)
           NgbTree.treebuild(Sp.NumGas, NULL);
         }
 
+#ifdef VORONOI
+      /* construct the Voronoi mesh of the active cells and their neighbours, and set up the exchange of
+       * cell data with other tasks. The mesh is used for the second half-step that closes the previous
+       * timestep, and for the first half-step that opens the next one. */
+      NgbTree.create_mesh();
+      NgbTree.mesh_setup_exchange();
+#else
       /* compute SPH densities and smoothing lengths for active SPH particles, and optionally those
        * accessed passively. This also creates the list of active hydro particles at this
        * synchronization point, which is stored in the list TimeBinsHydro.ActiveParticleList[].
@@ -142,6 +149,7 @@ void sim::run(void)
 
       /* if particles have increased their smoothing lengths, this is recorded in parent tree nodes */
       NgbTree.update_maxhsml();
+#endif
 
       /* hydro-forces, second half-step. This will also update the predicted velocities/entropies with the new current ones */
       do_hydro_step_second_half();

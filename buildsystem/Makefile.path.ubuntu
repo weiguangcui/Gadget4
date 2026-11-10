@@ -14,3 +14,6 @@ HDF5_INCL  = -I/usr/include/hdf5/serial
 HDF5_LIBS  = -L/usr/lib/x86_64-linux-gnu/hdf5/serial
 HWLOC_INCL =
 HWLOC_LIBS =
+# GMP is only used by the moving-mesh code (VORONOI) in 2D and 3D; the Makefile adds -lgmp
+GMP_INCL   =
+GMP_LIBS   =

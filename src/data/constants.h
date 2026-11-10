@@ -298,6 +298,94 @@
 #error "Presently, the option LIGHTCONE_MULTIPLE_ORIGINS cannot be used yet together with LIGHTCONE_MASSMAPS"
 #endif
 
+#ifdef VORONOI /* moving-mesh hydrodynamics: consistency checks of the configuration */
+
+#if !defined(PERIODIC)
+#error "VORONOI requires PERIODIC: the periodic box bounds the mesh"
+#endif
+
+#if !defined(DOUBLEPRECISION) || (DOUBLEPRECISION != 1)
+#error "VORONOI requires DOUBLEPRECISION=1"
+#endif
+
+#if defined(POSITIONS_IN_32BIT)
+#error "VORONOI requires integer positions with at least 64 bits"
+#endif
+
+#if defined(LEAN)
+#error "VORONOI cannot be used together with LEAN"
+#endif
+
+#if defined(RANDOMIZE_DOMAINCENTER)
+#error "VORONOI cannot be used together with RANDOMIZE_DOMAINCENTER"
+#endif
+
+/* VORONOI and SPH exclude each other: none of the SPH options may be set */
+#if defined(PRESSURE_ENTROPY_SPH) || defined(IMPROVED_VELOCITY_GRADIENTS) || defined(REUSE_HYDRO_ACCELERATIONS_FROM_PREVIOUS_STEP) || \
+    defined(VISCOSITY_LIMITER_FOR_LARGE_TIMESTEPS)
+#error "VORONOI replaces SPH: the options of the SPH formulation cannot be used together with it"
+#endif
+
+#if defined(CUBIC_SPLINE_KERNEL) || defined(WENDLAND_C2_KERNEL) || defined(WENDLAND_C4_KERNEL) || defined(WENDLAND_C6_KERNEL) || \
+    defined(WENDLAND_BIAS_CORRECTION)
+#error "VORONOI replaces SPH: the SPH kernel options cannot be used together with it"
+#endif
+
+#if defined(TIMEDEP_ART_VISC) || defined(HIGH_ART_VISC_START) || defined(NO_SHEAR_VISCOSITY_LIMITER)
+#error "VORONOI replaces SPH: the SPH viscosity options cannot be used together with it"
+#endif
+
+#if defined(INITIAL_CONDITIONS_CONTAIN_ENTROPY)
+#error "VORONOI cannot be used together with INITIAL_CONDITIONS_CONTAIN_ENTROPY: cells are initialized from the thermal energy"
+#endif
+
+#if defined(OUTPUT_ENTROPY) || defined(OUTPUT_CHANGEOFENTROPY) || defined(OUTPUT_VISCOSITY_PARAMETER) || \
+    defined(OUTPUT_PRESSURE_SPH_DENSITY)
+#error "VORONOI replaces SPH: the SPH-only output options cannot be used together with it"
+#endif
+
+/* combinations that are not available yet; each check is removed in the milestone that ports the coupling */
+#if defined(LIGHTCONE)
+#error "VORONOI cannot be used together with LIGHTCONE yet"
+#endif
+
+#if defined(FOF)
+#error "VORONOI cannot be used together with FOF and SUBFIND yet"
+#endif
+
+#if defined(COOLING)
+#error "VORONOI cannot be used together with COOLING and STARFORMATION yet"
+#endif
+
+#if defined(ADAPTIVE_HYDRO_SOFTENING)
+#error "VORONOI cannot be used together with ADAPTIVE_HYDRO_SOFTENING yet"
+#endif
+
+/* moving-mesh options whose code is not ported yet; an option is taken off this list by the milestone that ports it */
+#if defined(RIEMANN_HLLC) || defined(REGULARIZE_MESH_CM_DRIFT) || defined(TREE_BASED_TIMESTEPS) || defined(JEANS_REFINEMENT) || \
+    defined(READ_MASS_AS_DENSITY_IN_INPUT) || defined(OUTPUT_CENTER_OF_MASS) || defined(OUTPUT_VOLUME) ||                      \
+    defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) || defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_CSND)
+#error "One of the selected moving-mesh options is not available yet"
+#endif
+
+/* as in AREPO: REFINEMENT stands for refinement or derefinement being enabled */
+#if defined(REFINEMENT_SPLIT_CELLS) || defined(REFINEMENT_MERGE_CELLS)
+#define REFINEMENT
+#endif
+
+#else /* #ifdef VORONOI */
+
+#if defined(VORONOI_STATIC_MESH) || defined(RIEMANN_HLLC) || defined(REGULARIZE_MESH_CM_DRIFT) ||                                 \
+    defined(REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED) || defined(REGULARIZE_MESH_FACE_ANGLE) || defined(TREE_BASED_TIMESTEPS) ||   \
+    defined(REFINEMENT_SPLIT_CELLS) || defined(REFINEMENT_MERGE_CELLS) || defined(REFINEMENT_VOLUME_LIMIT) ||                     \
+    defined(JEANS_REFINEMENT) || defined(READ_MASS_AS_DENSITY_IN_INPUT) || defined(OUTPUT_CENTER_OF_MASS) ||                      \
+    defined(OUTPUT_VOLUME) || defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) ||                            \
+    defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE) || defined(OUTPUT_CSND)
+#error "The moving-mesh options require VORONOI"
+#endif
+
+#endif /* #ifdef VORONOI #else */
+
 #ifndef ASMTH
 /** ASMTH gives the scale of the short-range/long-range force split in units of FFT-mesh cells */
 #define ASMTH 1.25

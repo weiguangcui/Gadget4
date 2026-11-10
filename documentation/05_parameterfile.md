@@ -1229,6 +1229,151 @@ value, `u` will not be allowed to drop below this value.
 
 -------
 
+Moving-mesh hydrodynamics                             {#voronoi}
+=========================
+
+The parameters of this section exist only if the code is compiled
+with `VORONOI`. They are taken over from AREPO with their names and
+meanings. In a `VORONOI` build the SPH parameter `ArtBulkViscConst`
+does not exist, `CourantFac` refers to the cell radius divided by the
+signal speed, and `DesNumNgb` and `MaxNumNgbDeviation` are only used
+for a first guess of the search radius when the first mesh is
+constructed.
+
+**Status: work in progress.** The parameters are registered and must
+be present in the parameter file, but the solver that uses them is
+not ported yet (see the section on moving-mesh hydrodynamics in the
+description of the compile-time options).
+
+-------
+
+**MinimumDensityOnStartUp**  0.0
+
+This sets a lower limit for the density of gas cells after the
+initial conditions have been read. All cells with a lower density are
+set to this value.
+
+-------
+
+**LimitUBelowThisDensity**  0.0
+
+Density threshold (in internal units) below which the thermal energy
+per unit mass of a cell is limited from above to
+`LimitUBelowCertainDensityToThisValue`. A value of 0 disables the
+limit.
+
+-------
+
+**LimitUBelowCertainDensityToThisValue**  0.0
+
+The maximum thermal energy per unit mass allowed for cells with a
+density below `LimitUBelowThisDensity`.
+
+-------
+
+**MinGasTemp**  0.0
+
+A temperature floor in Kelvin. If `MinEgySpec` is zero, the minimum
+thermal energy per unit mass is computed from this temperature,
+assuming the mean molecular weight of neutral gas.
+
+-------
+
+**CellShapingSpeed**  0.5
+
+Not present with `VORONOI_STATIC_MESH`. This sets the speed of the
+mesh regularization, i.e. the speed, in units of a characteristic
+speed of the cell, by which the motion of a mesh-generating point may
+deviate from the motion of the gas. Higher values give round cells in
+fewer timesteps but introduce more numerical noise.
+
+-------
+
+**CellShapingFactor**  0.2
+
+Not present with `VORONOI_STATIC_MESH` or `REGULARIZE_MESH_FACE_ANGLE`.
+Roundness criterion that uses the distance between the centre of mass
+of a cell and its mesh-generating point. If this distance exceeds 0.75
+times the cell radius times `CellShapingFactor`, the mesh-generating
+point is moved towards the centre of mass to make the cell rounder. If
+it exceeds twice the cell radius times `CellShapingFactor`, the cell
+is not refined.
+
+-------
+
+**CellMaxAngleFactor**  2.25
+
+Only present with `REGULARIZE_MESH_FACE_ANGLE`, and not with
+`VORONOI_STATIC_MESH`. Roundness criterion based on face angles. The
+face angle of a face is the square root of its area divided by pi,
+divided by the distance of the mesh-generating point to the face; the
+maximum over all faces of a cell measures how far the cell is from
+being round. If it exceeds 0.75 times `CellMaxAngleFactor`, the
+mesh-generating point is moved to make the cell rounder. If it exceeds
+1.5 times `CellMaxAngleFactor`, the cell is not refined.
+
+-------
+
+**ReferenceGasPartMass**  0.0
+
+Only present with `REFINEMENT_SPLIT_CELLS` or `REFINEMENT_MERGE_CELLS`.
+The reference cell mass for refinement and derefinement. For
+cosmological runs a value of 0 lets the code use the mean cell mass
+of the initial conditions; otherwise a non-zero value must be given.
+
+-------
+
+**TargetGasMassFactor**  1.0
+
+Only present with `REFINEMENT_SPLIT_CELLS` or `REFINEMENT_MERGE_CELLS`.
+The target cell mass is `TargetGasMassFactor` times the reference
+mass. Refinement or derefinement is triggered when the mass of a cell
+deviates from the target mass by more than a factor of two.
+
+-------
+
+**RefinementCriterion**  1
+
+Only present with `REFINEMENT_SPLIT_CELLS` or `REFINEMENT_MERGE_CELLS`.
+Selects the criterion for refinement: 0 means no refinement, 1
+refinement on a target mass, 2 the Jeans stability criterion.
+
+-------
+
+**DerefinementCriterion**  1
+
+Only present with `REFINEMENT_SPLIT_CELLS` or `REFINEMENT_MERGE_CELLS`.
+Selects the criterion for derefinement: 0 means no derefinement, 1
+derefinement on a target mass, 2 the Jeans stability criterion.
+
+-------
+
+**MaxVolumeDiff**  10.0
+
+Only present with `REFINEMENT_VOLUME_LIMIT`. The largest tolerated
+volume ratio of two neighbouring cells. A cell whose volume exceeds
+`MaxVolumeDiff` times the volume of its smallest neighbour is refined,
+irrespective of the other criteria.
+
+-------
+
+**MinVolume**  0.0
+
+Only present with `REFINEMENT_VOLUME_LIMIT`. The smallest volume a
+cell may have, irrespective of the other refinement and derefinement
+criteria.
+
+-------
+
+**MaxVolume**  1.0
+
+Only present with `REFINEMENT_VOLUME_LIMIT`. The largest volume a
+cell may have, irrespective of the other refinement and derefinement
+criteria.
+
+-------
+
+
 Special features                                      {#special}
 ================
 

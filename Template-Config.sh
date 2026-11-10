@@ -87,6 +87,30 @@ SELFGRAVITY                                   # switch to enable self-gravity of
 #NO_SHEAR_VISCOSITY_LIMITER                   # turns of the shear viscosity supression
 
 
+#--------------------------------------- Moving-mesh hydrodynamics (Voronoi mesh ported from AREPO, replaces SPH)
+
+#VORONOI                                      # master switch: gas is evolved with a finite-volume solver on a moving Voronoi mesh, no SPH code is compiled
+#VORONOI_STATIC_MESH                          # the mesh is built once and does not move
+#RIEMANN_HLLC                                 # use the approximate HLLC Riemann solver instead of the exact one
+#REGULARIZE_MESH_CM_DRIFT                     # mesh regularization: move mesh-generating points towards the centre of mass of their cells
+#REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED      # limit the speed of the mesh regularization by the local sound speed
+#REGULARIZE_MESH_FACE_ANGLE                   # use the maximum face angle as roundness criterion in the mesh regularization
+#TREE_BASED_TIMESTEPS                         # non-local timestep criterion for cells (takes the signal speed from all other cells into account)
+#REFINEMENT_SPLIT_CELLS                       # refinement: split cells
+#REFINEMENT_MERGE_CELLS                       # derefinement: merge cells
+#REFINEMENT_VOLUME_LIMIT                      # limit the volume of cells and the volume difference between neighbouring cells
+#JEANS_REFINEMENT=4                           # additional refinement criterion: the Jeans length is resolved by at least this number of cells
+#READ_MASS_AS_DENSITY_IN_INPUT                # the mass field of gas in the initial conditions holds the density
+#OUTPUT_CENTER_OF_MASS                        # output centre of mass of cells (the coordinates are those of the mesh-generating points)
+#OUTPUT_VOLUME                                # output volume of cells
+#OUTPUT_PRESSURE_GRADIENT                     # output pressure gradient of cells
+#OUTPUT_DENSITY_GRADIENT                      # output density gradient of cells
+#OUTPUT_VERTEX_VELOCITY                       # output velocity of the mesh-generating points
+#OUTPUT_SURFACE_AREA                          # output surface area of cells
+#OUTPUT_MESH_FACE_ANGLE                       # output maximum face angle of cells
+#OUTPUT_CSND                                  # output sound speed of cells
+
+
 #--------------------------------------- Extra physics
 
 #COOLING                                      # Enables radiative atomic cooling by hydrogen and helium

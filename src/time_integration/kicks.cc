@@ -461,18 +461,55 @@ void sim::do_hydro_step_first_half(void)
       NgbTree.treebuild(Sp.NumGas, NULL);
     }
 
+#ifdef VORONOI
+  /* First half-step of the finite-volume scheme, on the mesh that was constructed at this synchronization
+   * point. The sequence is that of AREPO's run(). */
+  NgbTree.exchange_primitive_variables();
+
+  /* reconstruct gradients for every cell */
+  NgbTree.calculate_gradients();
+
+  /* determine the speed of the mesh-generating points (sim::run() updates the neighbor tree with the new
+   * velocities right after this function, where AREPO calls ngb_update_velocities() at this place) */
+  NgbTree.set_vertex_velocities();
+
+  NgbTree.exchange_primitive_variables_and_gradients();
+
+  /* compute the fluxes across cell faces with the Riemann solver and update the cells with them */
+  NgbTree.compute_interface_fluxes(&NgbTree.Mesh);
+
+#ifdef REFINEMENT
+  NgbTree.do_derefinements_and_refinements();
+#endif
+
+#ifndef VORONOI_STATIC_MESH
+  NgbTree.free_mesh();
+#endif
+#else
   /* now we can calculate the hydro forces */
   hydro_force(FIRST_HALF_STEP); /* computes hydrodynamical accelerations and rate of chnange of entropy,
                                    and applies this where appropriate directly (half step kicks)  */
+#endif
 }
 
 void sim::do_hydro_step_second_half(void)
 {
+#ifdef VORONOI
+  /* Second half-step of the finite-volume scheme, which closes the previous timestep on the mesh that was
+   * just constructed. The sequence is that of AREPO's run(). */
+  NgbTree.exchange_primitive_variables_and_gradients();
+
+  NgbTree.compute_interface_fluxes(&NgbTree.Mesh);
+
+  NgbTree.update_primitive_variables();
+#else
   /* now we can calculate the hydro forces */
   hydro_force(SECOND_HALF_STEP); /* computes hydrodynamical accelerations and change rate of entropy,
                                     and applies this where appropriate directly (half step kicks)  */
+#endif
 }
 
+#ifndef VORONOI
 /*! This function is the driver routine for the calculation of hydrodynamical
  *  force and rate of change of entropy due to shock heating for all active
  *  particles .
@@ -577,3 +614,4 @@ void sim::hydro_force(int step_indicator)
 
   Mem.myfree(targetlist);
 }
+#endif /* #ifndef VORONOI */

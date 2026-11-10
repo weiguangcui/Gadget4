@@ -254,6 +254,7 @@ void sim::init(int RestartSnapNum)
 
   All.InitGasU = u_init;
 
+#ifndef VORONOI /* the start-up of the cells is done in NgbTree.mesh_init() below */
   if(All.RestartFlag == RST_BEGIN)
     {
       if(All.InitGasTemp > 0)
@@ -273,6 +274,7 @@ void sim::init(int RestartSnapNum)
 
   for(int i = 0; i < Sp.NumGas; i++)
     Sp.SphP[i].Entropy = std::max<double>(All.MinEgySpec, Sp.SphP[i].Entropy);
+#endif
 
 #ifdef COOLING
   CoolSfr.IonizeParams();
@@ -357,7 +359,9 @@ void sim::init(int RestartSnapNum)
 
   for(int i = 0; i < Sp.NumGas; i++) /* initialize sph_properties with non-zero values where required */
     {
+#ifndef VORONOI
       Sp.SphP[i].EntropyPred = Sp.SphP[i].Entropy;
+#endif
 
       for(int j = 0; j < 3; j++)
         Sp.SphP[i].VelPred[j] = Sp.P[i].Vel[j];
@@ -481,6 +485,10 @@ void sim::init(int RestartSnapNum)
 
   All.Ti_Current = 0;
 
+#ifdef VORONOI
+  /* start-up of the moving-mesh solver; takes the place of the SPH density loop and entropy conversion */
+  NgbTree.mesh_init();
+#else
   setup_smoothinglengths();
 
   /* at this point, the entropy variable actually contains the
@@ -510,6 +518,7 @@ void sim::init(int RestartSnapNum)
       /* so it should be ok computing pressure and csound now */
       Sp.SphP[i].set_thermodynamic_variables();
     }
+#endif /* #ifdef VORONOI #else */
 
   if(All.ComovingIntegrationOn)
     {
@@ -583,6 +592,7 @@ void sim::check_omega(void)
  *  of the smoothing length is provided to the function density(), which will
  *  then iterate if needed to find the right smoothing length.
  */
+#ifndef VORONOI
 void sim::setup_smoothinglengths(void)
 {
   Sp.TimeBinsGravity.NActiveParticles = 0;
@@ -636,6 +646,7 @@ void sim::setup_smoothinglengths(void)
       GravTree.treefree();
     }
 }
+#endif
 
 void sim::recreate_unique_ids(void)
 {

@@ -281,8 +281,13 @@ class snap_io : public IO_Def
       }
     else
       {
+#ifdef VORONOI
+        MyFloat *in_buffer                 = (MyFloat *)buffer;
+        thisobj->Sp->SphP[particle].Utherm = in_buffer[0];
+#else
         MyFloat *in_buffer                  = (MyFloat *)buffer;
         thisobj->Sp->SphP[particle].Entropy = in_buffer[0];
+#endif
       }
   }
 
@@ -369,7 +374,11 @@ class snap_io : public IO_Def
     snap_io *thisobj    = (snap_io *)ptr;
     MyFloat *out_buffer = (MyFloat *)buffer;
 
+#ifdef VORONOI
+    out_buffer[0] = thisobj->Sp->SphP[particle].Pressure;
+#else
     out_buffer[0] = thisobj->Sp->SphP[particle].get_pressure();
+#endif
   }
 #endif
 

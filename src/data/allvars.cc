@@ -92,7 +92,9 @@ void global_data_all_processes::register_parameters(void)
 
   add_param("MaxSizeTimestep", &MaxSizeTimestep, PARAM_DOUBLE, PARAM_CHANGEABLE);
   add_param("MinSizeTimestep", &MinSizeTimestep, PARAM_DOUBLE, PARAM_CHANGEABLE);
+#ifndef VORONOI
   add_param("ArtBulkViscConst", &ArtBulkViscConst, PARAM_DOUBLE, PARAM_CHANGEABLE);
+#endif
   add_param("CourantFac", &CourantFac, PARAM_DOUBLE, PARAM_CHANGEABLE);
   add_param("DesNumNgb", &DesNumNgb, PARAM_INT, PARAM_CHANGEABLE);
   add_param("TopNodeFactor", &TopNodeFactor, PARAM_DOUBLE, PARAM_CHANGEABLE);
@@ -148,6 +150,36 @@ void global_data_all_processes::register_parameters(void)
 #ifdef TIMEDEP_ART_VISC
   add_param("ViscosityAlphaMin", &AlphaMin, PARAM_DOUBLE, PARAM_CHANGEABLE);
 #endif
+
+#ifdef VORONOI
+  /* parameters of the moving-mesh solver, names and meanings as in AREPO */
+  add_param("MinGasTemp", &MinGasTemp, PARAM_DOUBLE, PARAM_FIXED);
+  add_param("MinimumDensityOnStartUp", &MinimumDensityOnStartUp, PARAM_DOUBLE, PARAM_CHANGEABLE);
+  add_param("LimitUBelowThisDensity", &LimitUBelowThisDensity, PARAM_DOUBLE, PARAM_CHANGEABLE);
+  add_param("LimitUBelowCertainDensityToThisValue", &LimitUBelowCertainDensityToThisValue, PARAM_DOUBLE, PARAM_CHANGEABLE);
+
+#ifndef VORONOI_STATIC_MESH
+#ifdef REGULARIZE_MESH_FACE_ANGLE
+  add_param("CellMaxAngleFactor", &CellMaxAngleFactor, PARAM_DOUBLE, PARAM_CHANGEABLE);
+#else
+  add_param("CellShapingFactor", &CellShapingFactor, PARAM_DOUBLE, PARAM_CHANGEABLE);
+#endif
+  add_param("CellShapingSpeed", &CellShapingSpeed, PARAM_DOUBLE, PARAM_CHANGEABLE);
+#endif
+
+#ifdef REFINEMENT
+  add_param("ReferenceGasPartMass", &ReferenceGasPartMass, PARAM_DOUBLE, PARAM_FIXED);
+  add_param("TargetGasMassFactor", &TargetGasMassFactor, PARAM_DOUBLE, PARAM_FIXED);
+  add_param("RefinementCriterion", &RefinementCriterion, PARAM_INT, PARAM_FIXED);
+  add_param("DerefinementCriterion", &DerefinementCriterion, PARAM_INT, PARAM_FIXED);
+#endif
+
+#ifdef REFINEMENT_VOLUME_LIMIT
+  add_param("MaxVolumeDiff", &MaxVolumeDiff, PARAM_DOUBLE, PARAM_FIXED);
+  add_param("MinVolume", &MinVolume, PARAM_DOUBLE, PARAM_FIXED);
+  add_param("MaxVolume", &MaxVolume, PARAM_DOUBLE, PARAM_FIXED);
+#endif
+#endif /* #ifdef VORONOI */
 
 #ifdef SUBFIND
   add_param("DesLinkNgb", &DesLinkNgb, PARAM_INT, PARAM_CHANGEABLE);

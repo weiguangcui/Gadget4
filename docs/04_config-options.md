@@ -724,6 +724,191 @@ Turns of the shear viscosity suppression.
 -------
 
 
+Moving-mesh hydrodynamics                                 {#voronoi}
+=========================
+
+The options of this section select and configure a finite-volume
+solver on a moving Voronoi mesh as an alternative to SPH. The method
+and the code are ported from the public version of AREPO (Springel
+2010; Pakmor et al. 2016; Weinberger, Springel & Pakmor 2020), and the
+options keep their AREPO names. The design is described in
+`documentation/moving_mesh_design.md`.
+
+**Status: work in progress.** At present these options are only
+registered in the build system. A code built with `VORONOI` compiles
+and runs simulations without gas, but stops at start-up if the initial
+conditions contain gas, because the mesh construction and the
+finite-volume solver are not ported yet. Options that have no code
+behind them yet stop the compilation with an error message. The
+entries below describe the intended behaviour.
+
+-------
+
+**VORONOI**
+
+Master switch. Gas (particle type 0) is evolved with a finite-volume
+solver on a moving Voronoi mesh instead of SPH: every gas particle is
+a mesh-generating point and represents one cell. SPH and the mesh
+exclude each other; with this option no SPH density or force code is
+compiled, and the SPH options (`PRESSURE_ENTROPY_SPH`,
+`IMPROVED_VELOCITY_GRADIENTS`,
+`REUSE_HYDRO_ACCELERATIONS_FROM_PREVIOUS_STEP`,
+`VISCOSITY_LIMITER_FOR_LARGE_TIMESTEPS`, the kernel and viscosity
+options, `INITIAL_CONDITIONS_CONTAIN_ENTROPY`, `OUTPUT_ENTROPY`,
+`OUTPUT_CHANGEOFENTROPY`) may not be set. The option requires
+`PERIODIC` and `DOUBLEPRECISION=1`, and it cannot be combined with
+`LEAN` or `RANDOMIZE_DOMAINCENTER`. In 2D and 3D the code needs the
+GMP library for exact geometric predicates. With `TWODIMS` or
+`ONEDIMS` the mesh is two- or one-dimensional. For the time being,
+`VORONOI` can also not be combined with `COOLING`, `FOF`, `LIGHTCONE`
+and `ADAPTIVE_HYDRO_SOFTENING`; these restrictions are lifted as the
+port proceeds.
+
+-------
+
+**VORONOI_STATIC_MESH**
+
+The mesh is constructed once and the mesh-generating points do not
+move. The code then behaves like a static-mesh finite-volume code on
+an unstructured grid.
+
+-------
+
+**RIEMANN_HLLC**
+
+Uses the approximate HLLC Riemann solver for the fluxes across cell
+faces. Without this option the exact, iterative Riemann solver is
+used.
+
+-------
+
+**REGULARIZE_MESH_CM_DRIFT**
+
+Mesh regularization. Mesh-generating points whose cell is strongly
+distorted get an extra velocity component towards the centre of mass
+of their cell, which makes the cells rounder. The strength is set by
+the parameters `CellShapingSpeed` and `CellShapingFactor` (or
+`CellMaxAngleFactor` if `REGULARIZE_MESH_FACE_ANGLE` is used).
+
+-------
+
+**REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED**
+
+Limits the speed of the mesh regularization by the local sound speed
+of the cell.
+
+-------
+
+**REGULARIZE_MESH_FACE_ANGLE**
+
+Uses the maximum face angle of a cell as the measure of its roundness
+in the mesh regularization, instead of the distance between the
+mesh-generating point and the centre of mass. This requires the
+parameter `CellMaxAngleFactor` in place of `CellShapingFactor`.
+
+-------
+
+**TREE_BASED_TIMESTEPS**
+
+Enables a non-local timestep criterion for cells, which limits the
+timestep by the arrival time of signals from all other cells, found
+with a walk of the neighbour tree. Without this option only the local
+Courant criterion is used.
+
+-------
+
+**REFINEMENT_SPLIT_CELLS**
+
+Enables refinement: cells that fulfil the refinement criterion
+selected with the parameter `RefinementCriterion` are split into two.
+
+-------
+
+**REFINEMENT_MERGE_CELLS**
+
+Enables derefinement: cells that fulfil the criterion selected with
+the parameter `DerefinementCriterion` are removed, and their content
+is distributed among their neighbours.
+
+-------
+
+**REFINEMENT_VOLUME_LIMIT**
+
+Limits the volume of cells to the range given by the parameters
+`MinVolume` and `MaxVolume`, and limits the volume ratio of
+neighbouring cells to `MaxVolumeDiff`.
+
+-------
+
+**JEANS_REFINEMENT** = 4
+
+Adds a refinement criterion for self-gravitating gas: a cell is
+refined if its Jeans length is smaller than the given number of cell
+diameters. Requires `REFINEMENT_SPLIT_CELLS`.
+
+-------
+
+**READ_MASS_AS_DENSITY_IN_INPUT**
+
+The mass field of the gas in the initial conditions is interpreted as
+density. The cell masses are obtained by multiplying with the cell
+volumes once the first mesh has been constructed.
+
+-------
+
+**OUTPUT_CENTER_OF_MASS**
+
+Outputs the centre of mass of each cell. The coordinates stored in a
+snapshot are those of the mesh-generating points, which in general
+differ from the centres of mass.
+
+-------
+
+**OUTPUT_VOLUME**
+
+Outputs the volume of each cell.
+
+-------
+
+**OUTPUT_PRESSURE_GRADIENT**
+
+Outputs the pressure gradient of each cell.
+
+-------
+
+**OUTPUT_DENSITY_GRADIENT**
+
+Outputs the density gradient of each cell.
+
+-------
+
+**OUTPUT_VERTEX_VELOCITY**
+
+Outputs the velocity of the mesh-generating points.
+
+-------
+
+**OUTPUT_SURFACE_AREA**
+
+Outputs the surface area of each cell.
+
+-------
+
+**OUTPUT_MESH_FACE_ANGLE**
+
+Outputs the maximum face angle of each cell, which measures how far
+the cell is from being round.
+
+-------
+
+**OUTPUT_CSND**
+
+Outputs the sound speed of each cell as used by the tree-based
+timestep criterion.
+
+-------
+
+
 Extra physics                                             {#physics}
 =============
 

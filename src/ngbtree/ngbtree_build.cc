@@ -694,6 +694,7 @@ void ngbtree::update_velocities(void)
   TIMER_STOP(CPU_NGBTREEUPDATEVEL);
 }
 
+#ifndef VORONOI /* SPH only: smoothing lengths that grew in the density loop are recorded in the tree nodes */
 void ngbtree::update_maxhsml(void)
 {
   TIMER_START(CPU_NGBTREEUPDATEMAXHSML);
@@ -755,3 +756,4 @@ void ngbtree::update_maxhsml(void)
 
   TIMER_STOP(CPU_NGBTREEUPDATEMAXHSML);
 }
+#endif

@@ -392,6 +392,17 @@ INCL    += debug_md5/Md5.h
 endif
 
 
+# moving-mesh hydrodynamics (ported from AREPO): replaces SPH, hence no SPH density/force code is compiled.
+# (The tree-based timestep walk of the SPH class returns for cells together with TREE_BASED_TIMESTEPS.)
+ifeq (VORONOI,$(findstring VORONOI,$(CONFIGVARS)))
+OBJS    := $(filter-out sph/density.o sph/hydra.o sph/init_entropy.o sph/artificial_viscosity.o \
+                        time_integration/timestep_treebased.o, $(OBJS))
+SUBDIRS += mesh mesh/voronoi
+OBJS    += mesh/mesh.o
+INCL    += data/cell_data.h mesh/mesh.h mesh/voronoi/voronoi.h
+endif
+
+
 ################################
 #determine the needed libraries#
 ################################
@@ -432,6 +443,19 @@ VTUNE_INCL =
 VTUNE_LIBS =
 endif
 
+# the Voronoi mesh needs GMP for exact geometric predicates, except in 1D
+GMP_LIBS  += -lgmp
+
+ifneq (VORONOI,$(findstring VORONOI,$(CONFIGVARS)))
+GMP_INCL =
+GMP_LIBS =
+endif
+
+ifeq (ONEDIMS,$(findstring ONEDIMS,$(CONFIGVARS)))
+GMP_INCL =
+GMP_LIBS =
+endif
+
 GSL_LIBS   += -lgsl -lgslcblas
 HDF5_LIBS  += -lhdf5 -lz
 MATH_LIBS  = -lm
@@ -451,6 +475,9 @@ GADGET_MAKEFILES = $(MAKEFILE_LIST) buildsystem/Makefile.config
 CFLAGS = $(OPTIMIZE) $(OPT) $(HDF5_INCL) $(GSL_INCL) $(FFTW_INCL) $(HWLOC_INCL) $(VTUNE_INCL) $(MAPS_INCL) -I$(BUILD_DIR) -I$(SRC_DIR)
 
 LIBS = $(MATH_LIBS) $(HDF5_LIBS) $(GSL_LIBS) $(FFTW_LIBS) $(HWLOC_LIBS) $(VTUNE_LIBS) $(TEST_LIBS) $(MAPS_LIBS) $(SHMEM_LIBS)
+
+CFLAGS += $(GMP_INCL)
+LIBS   += $(GMP_LIBS)
 
 
 SUBDIRS := $(addprefix $(BUILD_DIR)/,$(SUBDIRS))

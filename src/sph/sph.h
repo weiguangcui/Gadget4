@@ -19,6 +19,17 @@
 
 #define MAX_NGBS 500000
 
+#ifdef VORONOI
+
+/* With the moving-mesh solver no SPH code is compiled. The class remains as the neighbour tree that class
+ * voronoi (mesh/mesh.h) derives from.
+ */
+class sph : public ngbtree
+{
+};
+
+#else
+
 class sph : public ngbtree
 {
  public:
@@ -128,5 +139,7 @@ class sph : public ngbtree
   void init_entropy(void);
 #endif
 };
+
+#endif /* #ifdef VORONOI #else */
 
 #endif

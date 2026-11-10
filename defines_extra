@@ -94,6 +94,9 @@ MERGERTREE_H
 NGENIC_H
 CONVERT_H
 LGALAXIES_GALTREE_IO_H
+CELL_DATA_H
+MESH_H
+HAVE_H_VORONOI
 
 #system defines
 _MSC_FULL_VER
@@ -137,6 +140,10 @@ MAXLEN_OUTPUTLIST
 VCL_NAMESPACE
 MAX_VARIATION_TOLERANCE
 ALLOC_TOLERANCE
+
+#internally used by the moving-mesh code (VORONOI)
+REFINEMENT
+USEDBITS
 
 #to be moved to Template COnfig, or removed from code
 

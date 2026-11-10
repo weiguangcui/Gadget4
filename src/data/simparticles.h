@@ -230,12 +230,20 @@ class simparticles : public intposconvert, public setcomm
   static bool compare_ID(const particle_data &a, const particle_data &b) { return a.ID.get() < b.ID.get(); }
 #endif
 
+#ifdef VORONOI
+  inline MyFloat get_DtHsml(int i) { return 0; } /* the search radius of a cell is not predicted in time */
+#else
   inline MyFloat get_DtHsml(int i) { return SphP[i].DtHsml; }
+#endif
 
   inline MyFloat get_Csnd(int i) { return SphP[i].Csnd; }
 
   inline MyFloat get_OldAcc(int i) { return P[i].OldAcc; }
 
+#ifdef VORONOI
+  /* returns the internal energy per unit mass of cell i (cells store it directly; the name is kept from SPH) */
+  inline double get_utherm_from_entropy(int i) { return SphP[i].Utherm; }
+#else
   /* sets the internal energy per unit mass of particle i  from its entropy */
   inline double get_utherm_from_entropy(int i)
   {
@@ -258,6 +266,7 @@ class simparticles : public intposconvert, public setcomm
     SphP[i].EntropyToInvGammaPred = pow(SphP[i].EntropyPred, 1.0 / GAMMA);
 #endif
   }
+#endif /* #ifdef VORONOI #else */
 
   void fill_active_gravity_list_with_all_particles(void)
   {
@@ -362,7 +371,11 @@ class simparticles : public intposconvert, public setcomm
 
     if(P[i].getType() == 0)
       {
+#ifdef VORONOI
+        printf("rho=%g, hsml=%g, utherm=%g, csnd=%g\n", SphP[i].Density, SphP[i].Hsml, SphP[i].Utherm, SphP[i].get_sound_speed());
+#else
         printf("rho=%g, hsml=%g, entr=%g, csnd=%g\n", SphP[i].Density, SphP[i].Hsml, SphP[i].Entropy, SphP[i].get_sound_speed());
+#endif
         printf("ID=%llu SphP[p].CurrentMaxTiStep=%g\n", (unsigned long long)P[i].ID.get(), SphP[i].CurrentMaxTiStep);
       }
 
