@@ -52,8 +52,8 @@ Build an example (there is no `python` on this machine, only `python3`):
 | `arepo-351aa81/arepo/run/examples/<test>/` | AREPO reference run of each example (snapshots, logs) |
 | `arepo-351aa81/results.json` | pass/fail and timings of the AREPO reference runs |
 | `run_arepo_examples.py` | driver: `create.py` → `make` → run → `check.py` for AREPO; `--check-only` re-checks |
-| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`) |
-| `music-src/` | MUSIC source and parameter files for the zoom ICs (not built yet) |
+| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server) |
+| `music-src/` | MUSIC and the zoom ICs made with it by the user (the AI may not compile or run MUSIC) |
 | `gadget4-example-ics/` | IC package of the GADGET-4 examples |
 | `compare_snapshots.py` | compares two snapshot directories dataset by dataset, matched by particle ID |
 | `gadget4-sph-baseline/G2-gassphere/output_A` | SPH regression baseline (4 MPI ranks) |

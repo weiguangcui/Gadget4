@@ -176,10 +176,10 @@ The AI updates the progress log at the end of this file in every session.
 
 ## 4. Milestones (own commits each; the gate must pass before the next milestone starts)
 
-- [x] **M0 Environment and baselines.** Done 2026-11-10, with one open item:
-  - [!] AREPO reference run of the zoom test with adiabatic gas (`cosmo_zoom_adiabatic_3d`). The test is
-    defined and compiles, but its ICs need MUSIC, and compiling MUSIC was blocked (see progress log).
-    Waiting for the user.
+- [x] **M0 Environment and baselines.** Done 2026-11-10.
+  - On hold (user, 2026-11-10): the zoom test with adiabatic gas (`cosmo_zoom_adiabatic_3d`). It takes
+    about 13 hours on this machine. The user will run it on a larger server after the full
+    implementation and the other checks. See the progress log.
   - Do §2.
   - Build AREPO and run its examples (the `test.sh` logic: create.py → run → check.py) with the patched scripts.
   - Store outputs and logs outside both repos, e.g. `~/mm-reference/arepo-351aa81/`, and record pass/fail.
@@ -222,8 +222,8 @@ The AI updates the progress log at the end of this file in every session.
   - Gate: restarting mid-run gives the same result as an uninterrupted run.
 - [ ] **M8 Cosmology.**
   - Gate: a Zel'dovich pancake matches the analytic solution.
-  - Gate: `cosmo_zoom_adiabatic_3d` (AREPO's `cosmo_zoom_gravity_only_3d` with adiabatic gas added; the
-    zoom test the user asked for on 2026-11-10) agrees with the AREPO reference run.
+  - Not a gate: `cosmo_zoom_adiabatic_3d` (AREPO's `cosmo_zoom_gravity_only_3d` with adiabatic gas added).
+    The user runs it for both codes on a larger server after the full implementation (decided 2026-11-10).
     Test definition: `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/`.
     The Santa Barbara cluster is not needed (user, 2026-11-10).
 - [ ] **M9 Cooling and star formation** (per D3), plus open gravity with a periodic mesh box.
@@ -376,21 +376,25 @@ are in a private TeX tree, `~/mm-reference/local/tex`, which the driver puts int
 **Probe.** GADGET-4 SPH built with `ONEDIMS PERIODIC DOUBLEPRECISION=1` reads AREPO's `wave_1d`
 `IC.hdf5` unchanged and runs to the end on one rank. Domain decomposition and tree work with 1D point sets.
 
-**Zoom test with adiabatic gas (open).** The user wants AREPO's `cosmo_zoom_gravity_only_3d` with gas
+**Zoom test with adiabatic gas (on hold).** The user wants AREPO's `cosmo_zoom_gravity_only_3d` with gas
 cells added, adiabatic gas only.
 - Test definition: `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/` (`README.md` lists the
   changes: `GENERATE_GAS_IN_ICS`, `SPLIT_PARTICLE_TYPE=2+4` so that gas fills the whole box,
-  `REFINEMENT_HIGH_RES_GAS`, mesh regularization, refinement, `ADAPTIVE_HYDRO_SOFTENING`). AREPO compiles
-  with this configuration. `check.py` is still to be written.
-- Blocked: the ICs come from MUSIC (`~/mm-reference/music-src/music`, cloned from
-  bitbucket.org/ohahn/music, commit `6248d13`). Compiling it was denied twice by the permission system
-  (code from an external source). The user must allow it or run it:
-  `cd ~/mm-reference/music-src/music && make -j4 CPATHS="-I./src -I/usr/include/hdf5/serial"
-  LPATHS="-L/usr/lib/x86_64-linux-gnu/hdf5/serial" && ./MUSIC ../param_music_l9.txt && ./MUSIC ../param_music_l8.txt`
-  This writes `~/mm-reference/music-src/ics_zoom_l9` (the example's resolution) and `ics_zoom_l8`
-  (`levelmax = 8`). `create.py` copies one of them (`ZOOM_LEVELMAX`, default 9).
-- Cost, not measured yet: about 2 million low-resolution and 0.6 million high-resolution particles, each
-  with a gas cell. Estimate: several hours on this machine at `levelmax = 9`, about one hour at `levelmax = 8`.
+  `REFINEMENT_HIGH_RES_GAS`, mesh regularization, refinement, `ADAPTIVE_HYDRO_SOFTENING`). `check.py`
+  is written but has never run on a finished simulation.
+- ICs: made by the user with MUSIC (`~/mm-reference/music-src/`; the AI may not compile or run MUSIC,
+  the permission system denies it). `ics_zoom_l9` is the example's resolution (629,640 high-resolution
+  and 2,208,322 low-resolution particles), `ics_zoom_l8` has `levelmax = 8` (84,456 and 2,086,595).
+  Parameter files with a coarser background (`param_music_min5_l8.txt`, `param_music_min6_l8.txt`) are
+  prepared but no ICs were made from them; the first attempt failed in MUSIC because the padding was too
+  large, and the files with smaller padding are untested.
+- Cost: AREPO on `ics_zoom_l8` with 8 ranks takes 45 s per full step (all 2.17 million cells and 4.34
+  million gravity particles on one time bin, measured over sync points 8 to 13). The step is 0.00384 in
+  ln a, so about 1000 full steps to z = 0: about 13 hours, more with sub-steps. The run was stopped at
+  z = 47.5; its directory (`arepo/run/examples/cosmo_zoom_adiabatic_3d/`) is kept, and the user may
+  have changed `Config.sh` there.
+- Decision of the user (2026-11-10): put this test on hold. The user runs it on a larger server after the
+  full implementation and the other checks.
 - A Santa Barbara run was started and removed again when the user chose the zoom example instead.
   The GADGET-4 example ICs stay in `~/mm-reference/gadget4-example-ics/`.
 
