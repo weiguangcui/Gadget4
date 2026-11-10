@@ -177,8 +177,9 @@ The AI updates the progress log at the end of this file in every session.
 ## 4. Milestones (own commits each; the gate must pass before the next milestone starts)
 
 - [x] **M0 Environment and baselines.** Done 2026-11-10, with one open item:
-  - [!] The user asked for a zoom test with hydrodynamics as an additional AREPO reference. AREPO ships
-    only a gravity-only zoom, and building the IC code MUSIC was blocked (see progress log). Waiting for the user.
+  - [!] AREPO reference run of the zoom test with adiabatic gas (`cosmo_zoom_adiabatic_3d`). The test is
+    defined and compiles, but its ICs need MUSIC, and compiling MUSIC was blocked (see progress log).
+    Waiting for the user.
   - Do §2.
   - Build AREPO and run its examples (the `test.sh` logic: create.py → run → check.py) with the patched scripts.
   - Store outputs and logs outside both repos, e.g. `~/mm-reference/arepo-351aa81/`, and record pass/fail.
@@ -221,7 +222,10 @@ The AI updates the progress log at the end of this file in every session.
   - Gate: restarting mid-run gives the same result as an uninterrupted run.
 - [ ] **M8 Cosmology.**
   - Gate: a Zel'dovich pancake matches the analytic solution.
-  - Gate: the Santa Barbara cluster entropy profile matches the literature (Frenk et al. 1999; Springel 2010).
+  - Gate: `cosmo_zoom_adiabatic_3d` (AREPO's `cosmo_zoom_gravity_only_3d` with adiabatic gas added; the
+    zoom test the user asked for on 2026-11-10) agrees with the AREPO reference run.
+    Test definition: `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/`.
+    The Santa Barbara cluster is not needed (user, 2026-11-10).
 - [ ] **M9 Cooling and star formation** (per D3), plus open gravity with a periodic mesh box.
   - Gate: `cosmo_box_star_formation_3d` and `galaxy_merger_star_formation_3d` pass `check.py`.
   - The merger example's `create.py` runs AREPO itself with `ADDBACKGROUNDGRID` to turn SPH ICs into mesh ICs.
@@ -238,6 +242,13 @@ and `isolated_galaxy_collisionless_3d` (dark matter only). `polytrope_1d_spheric
 
 ## 5. Testing rules
 
+- **User decisions of 2026-11-10.**
+  - Tests use adiabatic gas only. No star formation or other baryon models are needed in the tests.
+  - Every test that was run with AREPO in M0 is repeated with GADGET-4 once the moving mesh is implemented,
+    and the results (checkers and plots) are compared with the AREPO reference.
+  - The zoom test with gas is AREPO's `cosmo_zoom_gravity_only_3d` with gas cells added by AREPO at
+    start-up (`GENERATE_GAS_IN_ICS`). `cosmo_zoom_gravity_only_3d` itself is not needed.
+  - The user reviews the test results before the next milestone starts.
 - **Reuse AREPO's checkers.** Run its `create.py`/`check.py` unchanged (apart from the NumPy fix) on GADGET-4
   output. This requires AREPO-compatible output:
   - `SnapshotFileBase snap`, giving `snap_%03d.hdf5`
@@ -265,7 +276,7 @@ and `isolated_galaxy_collisionless_3d` (dark matter only). `polytrope_1d_spheric
   - a restarted run matches an uninterrupted one
   - with the switch off, SPH output equals the M0 baseline
 - **Literature.** Compare with the Weinberger+2020 figures for the shipped examples, the Pakmor+2016
-  convergence results, and the Springel 2010 Kelvin-Helmholtz/Galilean-invariance and Santa Barbara results.
+  convergence results, and the Springel 2010 Kelvin-Helmholtz/Galilean-invariance results.
 - **Never** loosen a tolerance, edit a checker, or change reference outputs to make a test pass without asking.
 
 ## 6. Documentation (update with every milestone, not at the end)
@@ -365,15 +376,23 @@ are in a private TeX tree, `~/mm-reference/local/tex`, which the driver puts int
 **Probe.** GADGET-4 SPH built with `ONEDIMS PERIODIC DOUBLEPRECISION=1` reads AREPO's `wave_1d`
 `IC.hdf5` unchanged and runs to the end on one rank. Domain decomposition and tree work with 1D point sets.
 
-**Open issues.** The user wants a zoom test with hydrodynamics. AREPO's public version has none, so it
-must be built from `cosmo_zoom_gravity_only_3d`: `GENERATE_GAS_IN_ICS` with `SPLIT_PARTICLE_TYPE=2+4`
-(gas everywhere) and `REFINEMENT_HIGH_RES_GAS` (refinement only in the high-resolution region). Its ICs
-come from MUSIC, which `create.py` clones from bitbucket.org/ohahn/music. The clone is in
-`~/mm-reference/music-src/music` (commit `6248d13`), but compiling it was denied by the permission
-system (code from an external source). Open questions for the user: how to get zoom ICs, which physics
-(non-radiative or cooling and star formation), and which resolution and time limit. At the example's
-resolution (2 million low-resolution and about 0.6 million high-resolution particles, each with a gas
-cell) the run would take many hours on this machine.
+**Zoom test with adiabatic gas (open).** The user wants AREPO's `cosmo_zoom_gravity_only_3d` with gas
+cells added, adiabatic gas only.
+- Test definition: `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/` (`README.md` lists the
+  changes: `GENERATE_GAS_IN_ICS`, `SPLIT_PARTICLE_TYPE=2+4` so that gas fills the whole box,
+  `REFINEMENT_HIGH_RES_GAS`, mesh regularization, refinement, `ADAPTIVE_HYDRO_SOFTENING`). AREPO compiles
+  with this configuration. `check.py` is still to be written.
+- Blocked: the ICs come from MUSIC (`~/mm-reference/music-src/music`, cloned from
+  bitbucket.org/ohahn/music, commit `6248d13`). Compiling it was denied twice by the permission system
+  (code from an external source). The user must allow it or run it:
+  `cd ~/mm-reference/music-src/music && make -j4 CPATHS="-I./src -I/usr/include/hdf5/serial"
+  LPATHS="-L/usr/lib/x86_64-linux-gnu/hdf5/serial" && ./MUSIC ../param_music_l9.txt && ./MUSIC ../param_music_l8.txt`
+  This writes `~/mm-reference/music-src/ics_zoom_l9` (the example's resolution) and `ics_zoom_l8`
+  (`levelmax = 8`). `create.py` copies one of them (`ZOOM_LEVELMAX`, default 9).
+- Cost, not measured yet: about 2 million low-resolution and 0.6 million high-resolution particles, each
+  with a gas cell. Estimate: several hours on this machine at `levelmax = 9`, about one hour at `levelmax = 8`.
+- A Santa Barbara run was started and removed again when the user chose the zoom example instead.
+  The GADGET-4 example ICs stay in `~/mm-reference/gadget4-example-ics/`.
 
 ### 2026-11-10: M1 Design document (draft, waiting for review)
 
