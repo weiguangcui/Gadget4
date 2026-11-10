@@ -502,9 +502,9 @@ the options that have no code yet stop the build (design document, section 3.1).
   half-step; M3 must skip it under `VORONOI` or rebuild the mesh.
 - AREPO's tree nodes hold two velocity bounds (vertex and fluid); the design named only one
   (section 8, corrected). Needed in M4/M5.
-- **Question for the user:** the meaning of `SphP.Hsml` for cells (design document, section 7 and
-  section 17, item 13). Proposal: keep AREPO's meaning (ghost-search radius) and get the cell radius
-  from an accessor. Not needed before M4.
+- The meaning of `SphP.Hsml` for cells: **decided by the user on 2026-11-10.** The field keeps AREPO's
+  meaning (ghost-search radius); the cell radius comes from an accessor that computes it from the
+  volume (design document, section 7 and section 17, item 13).
 - `clang-format` is not installed on this machine; new code was formatted by hand.
 
 **Deviations from AREPO.** None in behaviour. In the data structures, `CurrentMaxTiStep` and `Csnd`

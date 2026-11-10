@@ -356,10 +356,12 @@ sorting and `debug_md5`, which treat `SphP` as opaque bytes, need no change.
 **Naming (user requirement: keep quantity names consistent with SPH).** A quantity that exists in
 both methods has the same name, the same units and the same accessor in both builds, so that a
 baryon model written against these names runs with either method (section 13.1). AREPO and
-GADGET-4 share an ancestor, so this costs nothing: `Density`, `Pressure`, `Csnd`, `Hsml`, `Sfr`,
+GADGET-4 share an ancestor, so this costs nothing: `Density`, `Pressure`, `Csnd`, `Sfr`,
 `Metallicity`, `MassMetallicity`, `Ne`, `CoolHeat`, `P[i].Mass`, `P[i].Vel` already have the same
-names in both codes. The one real difference is the thermal variable: SPH evolves `Entropy`, the
-mesh evolves `Energy` and keeps `Utherm`. Physics code must use the accessors, never these fields.
+names in both codes. There are two real differences. The thermal variable: SPH evolves `Entropy`,
+the mesh evolves `Energy` and keeps `Utherm`. And `Hsml`: the name exists in both codes, but for a
+cell it is the ghost-search radius, not a size of the gas element (see below). Physics code must
+use the accessors, never these fields.
 AREPO's names are used only for quantities SPH does not have.
 
 `cell_data.h` contains (names as in AREPO's `main/allvars.h`):
@@ -379,16 +381,16 @@ It also provides the small set of accessors that generic GADGET-4 code calls on 
 cell semantics.
 
 `sph_particle_data_hydrocore`, the part GADGET-4 ships to other tasks for tree walks, holds for
-cells: `Hsml` (set to the cell radius), `VelPred[3]` (a copy of the fluid velocity) and `Csnd`. These
-are what the tree-based timestep walk needs (section 9).
+cells: `Hsml` (the ghost-search radius, see below), `VelPred[3]` (a copy of the fluid velocity) and
+`Csnd`. These are what the tree-based timestep walk needs (section 9).
 
-**Open point found in M2: the meaning of `Hsml` for cells.** The text above uses one field for two
-things: AREPO's `SphP.Hsml` is the search radius of the ghost search (it is enlarged until the mesh
-is complete and is usually larger than the cell), while the tree-based timestep, the gravitational
-softening and the interface for baryon models (section 13.1) want the cell radius
-`(3V/4π)^{1/3}`. The M2 code keeps AREPO's meaning for the field. Proposal (section 17): the field
-stays the search radius, as in AREPO, and the cell radius is computed from `Volume` by an accessor
-(AREPO's `get_cell_radius`), which the timestep walk, the softening and the baryon interface use.
+**The meaning of `Hsml` for cells (decided by the user on 2026-11-10).** `SphP.Hsml` keeps AREPO's
+meaning: it is the search radius of the ghost search, which is enlarged until the mesh is complete
+and is usually larger than the cell. It is not the cell radius. The cell radius `(3V/4π)^{1/3}`
+(2D: `(V/π)^{1/2}`) is computed from `Volume` by an accessor (AREPO's `get_cell_radius`). The
+tree-based timestep (section 9), the gravitational softening (section 10) and the interface for
+baryon models (section 13.1, the "size" of a gas element) use this accessor and never read `Hsml`.
+An earlier version of this section said that `Hsml` is set to the cell radius.
 
 Details of the M2 implementation (`data/cell_data.h`):
 
@@ -565,8 +567,8 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   `m·a²·Δu`, as AREPO's `cooling.c` does. Star formation converts or spawns star particles with
   GADGET-4's existing code; a cell that is converted is removed from the gas list, and its volume
   is taken over by neighbours at the next mesh build (AREPO's default without `SFR_KEEP_CELLS`).
-- **FoF / SUBFIND.** They use gas `Density`, `Sfr`, thermal energy and `Hsml`. These read the cell
-  fields under `VORONOI`. Done in M10.
+- **FoF / SUBFIND.** They use gas `Density`, `Sfr`, thermal energy and `Hsml`. Under `VORONOI` these
+  read the cell fields, with the cell radius (section 7) in place of the smoothing length. Done in M10.
 - **Light-cones, merger trees.** Light-cones: see section 8. Merger trees rely on stable IDs;
   refinement creates new IDs and derefinement removes cells, which is the same situation as with
   star formation today. Done in M10.
@@ -653,7 +655,8 @@ confirmed by the user.**
 
 1. **Solver-neutral accessors.** Models read and change gas only through a small set of functions
    that exist in both builds: specific internal energy (get, set, add), density, mass, velocity,
-   sound speed, a size (`Hsml`: smoothing length in SPH, cell radius on the mesh). In SPH they map to
+   sound speed, a size (smoothing length in SPH, cell radius on the mesh; an accessor, not the field
+   `Hsml`, see section 7). In SPH they map to
    `Entropy`; on the mesh to `Utherm` plus the conserved `Energy`. Models never touch `Entropy`,
    `DtEntropy`, `Energy` or `Momentum` directly.
 2. **Sources change conserved quantities through one place.** Adding energy, momentum or mass to a
@@ -771,11 +774,12 @@ Confirmed by the user on 2026-11-10:
     replace them: a double shock tube in 1D (M3) and a point explosion in 3D (M5), each run with
     AREPO and GADGET-4 on the same initial conditions (`TODO_proposed.md`).
 
+13. `SphP.Hsml` of a cell keeps AREPO's meaning, the ghost-search radius; the cell radius comes
+    from an accessor that computes it from the volume (section 7; found in M2).
+
 Still a proposal:
 
 12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15).
-13. `SphP.Hsml` of a cell stays AREPO's ghost-search radius; the cell radius comes from an accessor
-    that computes it from the volume (section 7, open point found in M2).
 
 
 18. M0 results
@@ -821,7 +825,8 @@ Points for the next milestones that came up in M2:
 - **First pass of the loop.** GADGET-4 enters its loop at the "second half" position, so the first
   call of `compute_interface_fluxes()` happens with time bins of zero length and must not change the
   cells (section 4, "Start-up"). To be verified in M3.
-- **Two velocity bounds in the tree nodes** (section 8) and **the meaning of `Hsml`** (section 7).
+- **Two velocity bounds in the tree nodes** (section 8).
+- **Cell radius accessor** (section 7): to be added with the first code that needs it (M3, timestep).
 - `OUTPUT_VELOCITY_GRADIENT` still refers to the SPH option `IMPROVED_VELOCITY_GRADIENTS` in
   `io/snap_io.cc`; the cell output fields are added with the solver (M3 and M5).
 - `clang-format` is not installed on this machine; the M2 code was formatted by hand in the style of
