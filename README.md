@@ -27,6 +27,18 @@ For documentation of the code as well as the code paper, please refer
 to the [code's web-site](https://wwwmpa.mpa-garching.mpg.de/gadget4).
 
 
+Moving-mesh hydrodynamics (work in progress)
+============================================
+
+On the branch `moving-mesh`, AREPO's moving Voronoi-mesh hydrodynamics is
+being ported to GADGET-4 as a compile-time alternative to SPH (option
+`VORONOI`). At present the finite-volume solver and the 1D mesh are
+available. See [documentation/12_moving_mesh.md](documentation/12_moving_mesh.md)
+for usage, status and test results, and
+[documentation/moving_mesh_design.md](documentation/moving_mesh_design.md)
+for the design.
+
+
 contributes to Gadget4-Simba
 ============================
 

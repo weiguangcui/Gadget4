@@ -27,6 +27,9 @@
 #include "../main/main.h"
 #include "../main/simulation.h"
 #include "../mpi_utils/mpi_utils.h"
+#ifdef VORONOI
+#include "../sort/cxxsort.h"
+#endif
 #include "../system/system.h"
 #include "../time_integration/driftfac.h"
 #include "../time_integration/timestep.h"
@@ -441,6 +444,12 @@ void simparticles::make_list_of_active_particles(void)
             }
         }
     }
+
+#ifdef VORONOI
+  /* the mesh construction expects the active cells in the order of their indices (AREPO sorts both lists here) */
+  mycxxsort(TimeBinsHydro.ActiveParticleList, TimeBinsHydro.ActiveParticleList + TimeBinsHydro.NActiveParticles,
+            [](const int &a, const int &b) { return a < b; });
+#endif
 
   TimeBinsGravity.NActiveParticles = 0;
 

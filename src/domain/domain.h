@@ -227,6 +227,10 @@ class domain : public setcomm
 
   void peano_hilbert_order(peanokey *key);
 
+#if defined(VORONOI) && defined(ONEDIMS)
+  void voronoi_1D_order(void); /* defined in mesh/voronoi/voronoi_1d.cc */
+#endif
+
   struct balance_try_data
   {
     int nextra;

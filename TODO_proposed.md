@@ -201,7 +201,7 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - GMP in the build system.
   - Option and parameter registration, with doc stubs.
   - Gate: `make` passes with the switch on and off, and SPH examples match the M0 baseline.
-- [ ] **M3 1D finite-volume solver (1 rank).**
+- [x] **M3 1D finite-volume solver (1 rank).** Done 2026-11-11; see the progress log and the design document, section 20.
   - Port the shared pieces: `finite_volume_solver`, the exact and HLLC Riemann solvers, gradients and limiter,
     `update_primitive_variables`, timestep and kicks, with `voronoi_1d`.
   - Gate: `wave_1d` passes AREPO's `check.py` (its tolerance scales as N⁻², i.e. 2nd order); also run a
@@ -510,3 +510,56 @@ the options that have no code yet stop the build (design document, section 3.1).
 **Deviations from AREPO.** None in behaviour. In the data structures, `CurrentMaxTiStep` and `Csnd`
 exist in every configuration (AREPO: only with `TREE_BASED_TIMESTEPS`), and the struct variants of
 options that are not offered are left out (design document, section 7).
+
+### 2026-11-11: M3 Finite-volume solver and 1D mesh
+
+**What changed** (details: design document, section 20).
+- Ported from AREPO into `src/hydro/` and `src/mesh/`: the finite-volume solver, the exact and HLLC Riemann
+  solvers, gradient registration, update of the primitive variables, vertex velocities with mesh
+  regularization, `create_mesh()`/`free_mesh()` and the cell-data exchange, the 1D mesh and its gradients, the
+  Courant timestep of a cell, the start-up of the cells (`mesh_init()`), AREPO's output fields and the update
+  of the gradients before a snapshot (`UPDATE_GRADIENTS_FOR_OUTPUT`).
+- Taken off the "not ported" list in `constants.h`: `RIEMANN_HLLC`, `REGULARIZE_MESH_CM_DRIFT`,
+  `READ_MASS_AS_DENSITY_IN_INPUT`, `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`, `OUTPUT_PRESSURE_GRADIENT`,
+  `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_CSND`. New build errors: `ONEDIMS` without
+  `FORCE_EQUAL_TIMESTEPS`, `ISOTHERM_EQS`, `LONG_X_BITS` etc. With gas, 2D/3D, gravity and comoving runs stop
+  in `mesh_init()`.
+- New: `tools/arepo_to_gadget4.py` (translator, plan section 5); `examples/wave_1d` and
+  `examples/shocktube_double_1d` (in `make-examples.sh`); `documentation/12_moving_mesh.md` (mirrored into
+  `docs/`, figures in `documentation/img/`); a section in `README.md`.
+- Outside the repository: `run_gadget4_examples.py`, `run_variant_both.py`, `compare_runs_l1.py`,
+  `wave_1d_convergence.py`, `plot_m3_results.py`; the test definition `extra-examples/shocktube_double_1d/`,
+  registered in `run_arepo_examples.py`.
+
+**Gate.**
+
+| Check | Result |
+|-------|--------|
+| `wave_1d`, AREPO's `check.py` | pass; L1 errors equal to AREPO's (density 2.41976e-08, velocity 7.03541e-09 at 32 cells) |
+| resolution sweep, 32 to 1024 cells, both codes | pass at every N; both converge as N^-2.03 |
+| periodic double shock tube, AREPO reference run | pass |
+| periodic double shock tube, GADGET-4 | pass; L1 errors at t = 5 equal to AREPO's; snapshots differ from AREPO's by at most 6e-14 (L1) |
+
+**Further checks.** HLLC and static mesh agree with AREPO to round-off (static `wave_1d` bit for bit); the
+double shock tube fails AREPO's shock-tube limits with HLLC (total variation 1.0138 > 1.01) and with a static
+mesh, in both codes with identical numbers (not gates; tolerances not changed). Restart: bitwise identical.
+Mass, momentum and energy conserved to round-off. SPH regression: 16 of 16 snapshots bitwise identical. A
+`VORONOI` build without gas (N-GenIC box, 4 ranks) gives snapshots bitwise identical to the build without
+`VORONOI`, as in M2. All build configurations build with plain `make`.
+
+**Found on the way.**
+- GADGET-4 rounds output times onto a coarse power-of-two grid, AREPO writes at the next sync point: for
+  side-by-side comparisons the output times must lie on that grid. The double shock tube therefore writes at
+  t = 1.25, 2.5, 3.75, 5 (`TimeBetSnapshot 1.25`; logged as deviation 7). The translator warns.
+- GADGET-4 frees and rebuilds the neighbour tree for snapshot output and at the step-0 domain decomposition,
+  while the mesh exists; both handled under `VORONOI` (design document, section 4).
+- GADGET-4 exits with return code 0 after an error in the parameter file, and AREPO's `wave_1d` checker passes
+  without snapshots; the GADGET-4 driver therefore requires a completed run with snapshots.
+- AREPO cannot build `OUTPUT_CSND` without `TREE_BASED_TIMESTEPS`.
+
+**Deviations from AREPO.** Design document, section 16, items 7 to 11 (output times, step-0 domain
+decomposition, 1D checks with `FORCE_EQUAL_TIMESTEPS` required, faces of time bin 0, indices in 1D
+`compute_divvel()`). None changes the results of the tests.
+
+**Open for M4.** The exchange routines have only run on one rank; the connectivity list is not ported;
+`READ_MASS_AS_DENSITY_IN_INPUT` has not run; the second set of velocity bounds in the tree nodes.

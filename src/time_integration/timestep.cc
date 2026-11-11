@@ -276,12 +276,99 @@ integertime simparticles::get_timestep_pm(void)
 #endif
 
 #ifdef VORONOI
-integertime simparticles::get_timestep_hydro(int p /*!< cell index */)
+/*! \brief Returns hydrodynamics timestep of a cell as an integer-time variable.
+ *
+ *  Ported from AREPO (public version, commit 351aa81), get_timestep_hydro() and validate_timestep() in
+ *  src/time_integration/timestep.c. Left out: the branches of AREPO's USE_SFR, MHD_POWELL_LIMIT_TIMESTEP,
+ *  TIMESTEP_OUTPUT_LIMIT and NOSTOP_WHEN_BELOW_MINTIMESTEP options. The limit by the long-range timestep is
+ *  applied under GADGET-4's condition for it.
+ *
+ *  \param[in] p Index of cell in P and SphP array.
+ *
+ *  \return Integer timestep limited due to CFL condition.
+ */
+integertime simparticles::get_timestep_hydro(int p)
 {
-  /* placeholder: the timestep criterion of cells (AREPO's get_timestep_hydro) is not ported yet */
-  Terminate("VORONOI: get_timestep_hydro() is not ported yet");
+  double dt = 0, dt_courant = 0;
+  integertime ti_step;
 
-  return 0;
+  if(P[p].getType() != 0)
+    Terminate("P[p].getType() != 0");
+
+  double csnd = SphP[p].get_sound_speed();
+
+#if defined(VORONOI_STATIC_MESH)
+  csnd += sqrt(P[p].Vel[0] * P[p].Vel[0] + P[p].Vel[1] * P[p].Vel[1] + P[p].Vel[2] * P[p].Vel[2]) / All.cf_atime;
+#endif /* #if defined(VORONOI_STATIC_MESH) */
+
+  double rad = SphP[p].get_cell_radius();
+
+  if(csnd <= 0)
+    csnd = 1.0e-30;
+
+  dt_courant = rad / csnd;
+
+#ifdef TREE_BASED_TIMESTEPS
+  if(dt_courant > SphP[p].CurrentMaxTiStep)
+    dt_courant = SphP[p].CurrentMaxTiStep;
+#endif /* #ifdef TREE_BASED_TIMESTEPS */
+
+  dt_courant *= All.CourantFac;
+
+  if(All.ComovingIntegrationOn)
+    dt_courant *= All.Time;
+
+  dt = dt_courant;
+
+  /* convert the physical timestep to dloga if needed. Note: If comoving integration has not been selected,
+     All.cf_hubble_a=1.
+   */
+
+  dt *= All.cf_hubble_a;
+
+  if(dt >= All.MaxSizeTimestep)
+    dt = All.MaxSizeTimestep;
+
+  if(dt < All.MinSizeTimestep)
+    {
+      print_particle_info(p);
+      Terminate("Timestep dt=%g below All.MinSizeTimestep=%g", dt, All.MinSizeTimestep);
+    }
+
+#if defined(PMGRID) && !defined(TREEPM_NOTIMESPLIT)
+  if(dt >= All.DtDisplacement)
+    dt = All.DtDisplacement;
+#endif
+
+  ti_step = (integertime)(dt / All.Timebase_interval);
+
+  /* AREPO: validate_timestep() */
+  if(!(ti_step > 0 && ti_step < TIMEBASE))
+    {
+      double pos[3];
+      intpos_to_pos(P[p].IntPos, pos); /* converts the integer coordinates to floating point */
+
+      print_particle_info(p);
+
+      Terminate(
+          "\nError: An invalid timestep was assigned on the integer timeline!\n"
+          "We better stop.\n"
+          "Task=%d Part-ID=%lld type=%d tibase=%g dt=%g ti_step=%d, xyz=(%g|%g|%g) vel=(%g|%g|%g) tree=(%g|%g|%g) mass=%g\n\n",
+          ThisTask, (long long)P[p].ID.get(), P[p].getType(), All.Timebase_interval, dt, (int)ti_step, pos[0], pos[1], pos[2],
+          P[p].Vel[0], P[p].Vel[1], P[p].Vel[2], P[p].GravAccel[0], P[p].GravAccel[1], P[p].GravAccel[2], P[p].getMass());
+    }
+
+  if(ti_step == 1)
+    {
+      double pos[3];
+      intpos_to_pos(P[p].IntPos, pos);
+
+      printf("Time-step of integer size 1 found for particle i=%d, pos=(%g|%g|%g), ID=%lld, dt=%g\n", p, pos[0], pos[1], pos[2],
+             (long long)P[p].ID.get(), dt);
+      print_particle_info(p);
+    }
+
+  return ti_step;
 }
 #else
 integertime simparticles::get_timestep_hydro(int p /*!< particle index */)

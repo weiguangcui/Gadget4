@@ -112,6 +112,12 @@ void sim::run(void)
       /* for sufficiently large steps, carry out a new domain decomposition */
       if(All.HighestActiveTimeBin >= All.SmallestTimeBinWithDomainDecomposition)
         {
+#if defined(VORONOI) && defined(VORONOI_STATIC_MESH)
+          /* the domain decomposition changes the storage order of the cells: the static mesh is constructed anew below */
+          if(NgbTree.MeshExists)
+            NgbTree.free_mesh();
+#endif
+
           NgbTree.treefree();
           Domain.domain_free();
 
@@ -138,8 +144,12 @@ void sim::run(void)
       /* construct the Voronoi mesh of the active cells and their neighbours, and set up the exchange of
        * cell data with other tasks. The mesh is used for the second half-step that closes the previous
        * timestep, and for the first half-step that opens the next one. */
+#ifdef VORONOI_STATIC_MESH
+      NgbTree.create_static_mesh(); /* does nothing if the mesh exists */
+#else
       NgbTree.create_mesh();
       NgbTree.mesh_setup_exchange();
+#endif
 #else
       /* compute SPH densities and smoothing lengths for active SPH particles, and optionally those
        * accessed passively. This also creates the list of active hydro particles at this
@@ -539,7 +549,9 @@ void sim::create_snapshot_if_desired(void)
         NgbTree.treebuild(Sp.NumGas, NULL);
 #endif
 
-#ifndef OUTPUT_NON_SYNCHRONIZED_ALLOWED
+#if !defined(OUTPUT_NON_SYNCHRONIZED_ALLOWED) && !defined(VORONOI)
+        /* (with VORONOI, the mesh of this synchronization point is allocated behind the tree and the timebin lists, and is
+         * still needed after the output; therefore they are kept, as in AREPO) */
         NgbTree.treefree();
         Sp.TimeBinsGravity.timebins_free();
         Sp.TimeBinsHydro.timebins_free();
@@ -589,6 +601,12 @@ void sim::create_snapshot_if_desired(void)
 #endif
 #endif
 
+#if defined(VORONOI) && defined(UPDATE_GRADIENTS_FOR_OUTPUT)
+        /* as AREPO's produce_dump(): gradients of the state that is written (the mesh of this synchronization point exists) */
+        NgbTree.exchange_primitive_variables();
+        NgbTree.calculate_gradients();
+#endif
+
         if(All.DumpFlag_nextoutput)
           {
             snap_io Snap(&Sp, Communicator, All.SnapFormat);             /* get an I/O object */
@@ -626,7 +644,7 @@ void sim::create_snapshot_if_desired(void)
         All.SnapshotFileCount++;
         All.Ti_nextoutput = find_next_outputtime(All.Ti_Current + 1);
 
-#ifndef OUTPUT_NON_SYNCHRONIZED_ALLOWED
+#if !defined(OUTPUT_NON_SYNCHRONIZED_ALLOWED) && !defined(VORONOI)
         Sp.TimeBinsHydro.timebins_allocate();
         Sp.TimeBinsGravity.timebins_allocate();
 

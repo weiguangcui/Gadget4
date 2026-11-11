@@ -452,6 +452,13 @@ void sim::do_hydro_step_first_half(void)
     {
       Sp.mark_active_timebins();
 
+#ifdef VORONOI
+      /* the domain decomposition changes the storage order of the cells, which the mesh of this synchronization point
+       * refers to: the mesh is constructed anew after it (AREPO has no domain decomposition at this place) */
+      if(NgbTree.MeshExists)
+        NgbTree.free_mesh();
+#endif
+
       NgbTree.treefree();
 
       Domain.domain_free();
@@ -459,6 +466,15 @@ void sim::do_hydro_step_first_half(void)
 
       NgbTree.treeallocate(Sp.NumGas, &Sp, &Domain);
       NgbTree.treebuild(Sp.NumGas, NULL);
+
+#ifdef VORONOI
+#ifdef VORONOI_STATIC_MESH
+      NgbTree.create_static_mesh();
+#else
+      NgbTree.create_mesh();
+      NgbTree.mesh_setup_exchange();
+#endif
+#endif
     }
 
 #ifdef VORONOI

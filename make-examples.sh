@@ -33,3 +33,9 @@ make -j 8 DIR=examples/G2-gassphere
 
 # low resolution cosmological simulation with gas
 make -j 8 DIR=examples/G2-lcdm-gas 
+
+
+# Moving-mesh hydrodynamics (VORONOI, ported from AREPO), 1D tests: a sound wave (AREPO's wave_1d) and a periodic
+# double shock tube; see the README.md in each directory.
+make -j 8 DIR=examples/wave_1d
+make -j 8 DIR=examples/shocktube_double_1d

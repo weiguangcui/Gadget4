@@ -2,8 +2,9 @@ Moving-mesh hydrodynamics in GADGET-4: design
 =============================================
 
 Status: **reviewed by the user on 2026-11-10 (milestone M1)**; decisions are listed in section 17.
-The skeleton of milestone M2 exists (section 19): the switch, the cell structure, the solver class with
-placeholders, the options and parameters. The mesh construction and the solver are not ported yet.
+The skeleton of milestone M2 exists (section 19): the switch, the cell structure, the solver class,
+the options and parameters. Milestone M3 (section 20) ported the finite-volume solver and the 1D mesh;
+the 2D/3D mesh construction is not ported yet.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -108,10 +109,17 @@ Further checks added in M2 (`data/constants.h`):
 
 - A mesh option without `VORONOI` stops the build.
 - A mesh option whose code is not ported yet stops the build. The list shrinks with every milestone;
-  after M2 it holds `RIEMANN_HLLC`, `REGULARIZE_MESH_CM_DRIFT`, `TREE_BASED_TIMESTEPS`,
+  after M2 it held `RIEMANN_HLLC`, `REGULARIZE_MESH_CM_DRIFT`, `TREE_BASED_TIMESTEPS`,
   `JEANS_REFINEMENT`, `READ_MASS_AS_DENSITY_IN_INPUT`, `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`,
-  `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_CSND`.
-  Without this list such an option would be accepted and silently ignored.
+  `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_CSND`;
+  after M3 it holds `TREE_BASED_TIMESTEPS`, `JEANS_REFINEMENT`, `OUTPUT_SURFACE_AREA` and
+  `OUTPUT_MESH_FACE_ANGLE`. Without this list such an option would be accepted and silently ignored.
+- Parts that exist in the build but not yet for gas stop the run instead: with gas in the initial
+  conditions, `mesh_init()` stops the run in 2D and 3D (mesh construction, M4), with `SELFGRAVITY` or
+  `EXTERNALGRAVITY` (coupling to gravity, M6) and with comoving integration (M8); the placeholder of the
+  refinement stops it at the first refinement step (M7).
+- Added in M3: `ONEDIMS` requires `FORCE_EQUAL_TIMESTEPS` (section 20); `ISOTHERM_EQS` and the stretched
+  boxes (`LONG_X_BITS` etc.) are not available yet.
 - Temporary: `VORONOI` cannot be combined with `LIGHTCONE` (until M10), `FOF`/`SUBFIND` (M10),
   `COOLING`/`STARFORMATION` (M9) and `ADAPTIVE_HYDRO_SOFTENING` (M6). Each check is removed by the
   milestone that ports the coupling.
@@ -248,7 +256,17 @@ Differences in order that need care:
   GADGET-4 starts its loop at the "second half" position. `init.cc` needs a mesh branch
   (section 12).
 - **`VORONOI_STATIC_MESH`.** The mesh is built once and kept; `free_mesh()` and the per-step
-  `create_mesh()` are skipped, as in AREPO.
+  `create_mesh()` are skipped, as in AREPO. (M3: it is built by `create_static_mesh()` with all cells
+  declared active, as AREPO's `run()` does after a restart, and built again after every domain
+  decomposition, as AREPO does.)
+- **Where the mesh lives in memory (M3).** The mesh exists from `create_mesh()` at a synchronization
+  point to the end of the first half-step. Its arrays are movable blocks of `Mem` and can only be freed
+  if no fixed block was allocated after them. Two places of GADGET-4 rebuild the neighbour tree (whose
+  node arrays are fixed blocks) in this interval, and are changed under `VORONOI`: the extra domain
+  decomposition at step 0 (`do_hydro_step_first_half()`; the mesh is freed before and built again after
+  it, section 20) and the snapshot output, which frees and rebuilds the tree and the time-bin lists to
+  make room (`create_snapshot_if_desired()`; under `VORONOI` they are kept, as in AREPO, which frees
+  nothing there).
 
 
 5. Coordinates
@@ -748,6 +766,11 @@ footprint. The measured footprint is reported in M4 and M12.
 | 4 | Tree-based timestep walk is GADGET-4's implementation (section 9) | "only implement if different" | same criterion; step sizes may differ slightly |
 | 5 | `LONG_X/Y/Z`, `CELL_CENTER_GRAVITY`, `GRAVITY_NOT_PERIODIC` not available at first | integer positions / gravity solver | affects only `galaxy_merger_star_formation_3d` (M9) |
 | 6 | `REFLECTIVE_X/Y/Z` (reflective and inflow/outflow boundaries) not ported (section 11) | user decision: GADGET-4 has no such boundaries | `shocktube_1d`, `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`, `noh_3d` cannot be repeated |
+| 7 | Output times: GADGET-4 rounds a requested output time to the nearest multiple of the largest power-of-two step not larger than `MaxSizeTimestep`; AREPO writes at the first synchronization point after it (M3) | GADGET-4's output scheduling is kept | snapshots of the two codes are at different times unless the output times are on that grid; `tools/arepo_to_gadget4.py` warns |
+| 8 | Extra domain decomposition at step 0 (GADGET-4 only): the mesh of that synchronization point is freed before it and built again after it (M3) | GADGET-4's loop; the decomposition reorders the cells | none (mesh of the same points; verified in M3: results equal to AREPO's to round-off) |
+| 9 | The 1D mesh checks that it holds all cells in the order of their positions, and `ONEDIMS` requires `FORCE_EQUAL_TIMESTEPS` (M3) | AREPO assumes this silently; with local timesteps its 1D code would give wrong neighbours | none for AREPO's 1D examples, which all use `FORCE_EQUAL_TIMESTEPS` |
+| 10 | `face_timestep()` returns 0 for a face whose smaller time bin is 0 (M3) | GADGET-4 enters its loop at the second half-step, before any timestep exists | none: the step of length zero changes nothing |
+| 11 | `compute_divvel()` (1D, `OUTPUT_DIVVEL`) uses the two faces of the cell; AREPO's indices are shifted by one and leave the array for the first cell (M3) | out-of-bounds access in AREPO | none (all face areas are 1 in 1D) |
 
 
 17. Decisions
@@ -821,13 +844,135 @@ Points for the next milestones that came up in M2:
 - **Domain decomposition at step 0.** GADGET-4 does an extra domain decomposition inside
   `do_hydro_step_first_half()` at the first step, i.e. between the mesh construction and the first
   flux half-step of that sync point. It reorders the cells and would invalidate the mesh. M3 must
-  either skip it under `VORONOI` or rebuild the mesh after it.
+  either skip it under `VORONOI` or rebuild the mesh after it. **Done in M3: the mesh is rebuilt.**
 - **First pass of the loop.** GADGET-4 enters its loop at the "second half" position, so the first
   call of `compute_interface_fluxes()` happens with time bins of zero length and must not change the
-  cells (section 4, "Start-up"). To be verified in M3.
+  cells (section 4, "Start-up"). To be verified in M3. **Done in M3: faces of cells in time bin 0 are
+  skipped (section 16, item 10); the results equal AREPO's to round-off.**
 - **Two velocity bounds in the tree nodes** (section 8).
 - **Cell radius accessor** (section 7): to be added with the first code that needs it (M3, timestep).
+  **Done in M3: `sph_particle_data::get_cell_radius()`.**
 - `OUTPUT_VELOCITY_GRADIENT` still refers to the SPH option `IMPROVED_VELOCITY_GRADIENTS` in
   `io/snap_io.cc`; the cell output fields are added with the solver (M3 and M5).
 - `clang-format` is not installed on this machine; the M2 code was formatted by hand in the style of
   `.clang-format`.
+
+
+20. M3: finite-volume solver and 1D mesh
+========================================
+
+Done 2026-11-11. Test results are summarized here; the run directories are outside the repository
+(`~/mm-reference/gadget4-runs/`, AREPO's in `~/mm-reference/arepo-351aa81/arepo/run/`).
+
+20.1 What was ported
+--------------------
+
+| AREPO file (`src/`) | GADGET-4 file (`src/`) | Content |
+|---------------------|------------------------|---------|
+| `hydro/finite_volume_solver.c` | `hydro/finite_volume_solver.cc` | fluxes across faces, time and space extrapolation, flux limiter, flux exchange |
+| `hydro/riemann.c` | `hydro/riemann.cc` | exact Riemann solver (without the isothermal one) |
+| `hydro/riemann_hllc.c` | `hydro/riemann_hllc.cc` | HLLC Riemann solver (`RIEMANN_HLLC`) |
+| `hydro/gradients.c` | `hydro/gradients.cc` | registration of the gradient fields |
+| `hydro/update_primitive_variables.c` | `hydro/update_primitive_variables.cc` | primitive from conserved variables, sound speed |
+| `mesh/set_vertex_velocities.c` | `mesh/set_vertex_velocities.cc` | velocity of the mesh-generating points, mesh regularization |
+| `mesh/voronoi/voronoi.c` (part) | `mesh/voronoi/voronoi.cc` | `create_mesh()`, `free_mesh()`, `face_get_normals()`, `get_cell_radius()`, ... |
+| `mesh/voronoi/voronoi_exchange.c` | `mesh/voronoi/voronoi_exchange.cc` | exchange of cell data between ranks (first exercised in M4) |
+| `mesh/voronoi/voronoi_1d.c` | `mesh/voronoi/voronoi_1d.cc` | the 1D mesh; `voronoi_1D_order()` is a member of the domain decomposition |
+| `mesh/voronoi/voronoi_gradients_onedims.c` | `mesh/voronoi/voronoi_gradients_onedims.cc` | slope-limited gradients in 1D |
+| `time_integration/timestep.c`: `get_timestep_hydro()` | `time_integration/timestep.cc` | Courant timestep of a cell |
+| `init/init.c`, `init/begrun.c`, `io/read_ic.c` (cell start-up) | `mesh/mesh.cc`: `mesh_init()`, `mesh_prepare()` | conserved variables from the ICs, allocation factors, `MinEgySpec` from `MinGasTemp` |
+| `io/io_fields.c` (cell fields) | `io/snap_io.cc` | `CenterOfMass`, `Volume`, `PressureGradient`, `DensityGradient`, `VertexVelocity`, `SoundSpeed` |
+| `io/io.c`: `produce_dump()` with `UPDATE_GRADIENTS_FOR_OUTPUT` | `main/run.cc` | gradients computed anew before a snapshot that contains gradients |
+
+Every ported file keeps AREPO's header and names its source file and commit; a paragraph "Port to
+GADGET-4" in the header lists what was changed or left out. The functions are members of class
+`voronoi` (`mesh/mesh.h`) and keep their AREPO names. The 2D/3D mesh functions and the connectivity
+list are placeholders in `mesh/mesh.cc` (M4).
+
+Hooks in existing GADGET-4 files (all behind `#ifdef VORONOI`): the sorted list of active cells
+(`predict.cc`, as AREPO sorts it), the 1D ordering after the Peano-Hilbert order (`domain.cc`), the
+mesh around the step-0 domain decomposition (`kicks.cc`), the static mesh and the snapshot output
+(`run.cc`, section 4), zeroed unused coordinates in 1D/2D (`init.cc`, as AREPO), the timers of AREPO's
+mesh and hydro parts (`logs/timer.h`), and `All.TotCountFluxes`, `All.TotCountReducedFluxes`.
+
+`update_primitive_variables()` additionally sets `SphP.Csnd` and `SphP.VelPred` (the fluid velocity),
+which GADGET-4's neighbour tree reads when it builds its nodes.
+
+20.2 Tools
+----------
+
+- `tools/arepo_to_gadget4.py` (in the repository): translates AREPO's `Config.sh` and `param.txt`
+  (section 14). It stops for options and parameters it does not know and for settings GADGET-4 cannot
+  reproduce (e.g. `REFLECTIVE_X`), and warns if the output times would differ (section 16, item 7).
+- Outside the repository (`~/mm-reference/`): `run_gadget4_examples.py` (create, make, run, AREPO's
+  checker, as `run_arepo_examples.py`; a run only counts if it reached its final time and wrote
+  snapshots, because GADGET-4 returns 0 also after an error in the parameter file),
+  `run_variant_both.py` (a test with extra options in both codes), `compare_runs_l1.py` (L1 difference
+  of two runs), `wave_1d_convergence.py` (resolution sweep).
+
+20.3 Gate: `wave_1d` (AREPO's checker, unchanged)
+-------------------------------------------------
+
+Passes (32 cells, 1 rank). The resolution sweep runs both codes on identical ICs; the checker's
+tolerance is 5e-5 N^-2 and is met at every N by both codes:
+
+| N | steps (both) | L1 density AREPO | L1 density GADGET-4 | L1 velocity AREPO | L1 velocity GADGET-4 | tolerance |
+|---|---|---|---|---|---|---|
+| 32 | 257 | 2.4198e-08 | 2.4198e-08 | 7.0354e-09 | 7.0354e-09 | 4.88e-08 |
+| 64 | 513 | 5.7343e-09 | 5.7343e-09 | 1.9633e-09 | 1.9633e-09 | 1.22e-08 |
+| 128 | 1025 | 1.3886e-09 | 1.3886e-09 | 5.2413e-10 | 5.2414e-10 | 3.05e-09 |
+| 256 | 2049 | 3.4138e-10 | 3.4138e-10 | 1.3320e-10 | 1.3320e-10 | 7.63e-10 |
+| 512 | 4097 | 8.4617e-11 | 8.4617e-11 | 3.3421e-11 | 3.3421e-11 | 1.91e-10 |
+| 1024 | 8193 | 2.1066e-11 | 2.1063e-11 | 8.3389e-12 | 8.3406e-12 | 4.77e-11 |
+
+Both codes converge as N^-2.03 (fit over 32 to 1024 cells). The L1 error of the internal energy (a
+test of adiabaticity) is at round-off in both codes; it grows with the number of steps in AREPO (2e-14
+to 7e-13) and stays near 1e-14 in GADGET-4, possibly because GADGET-4 adds the displacements of the
+points exactly to integer coordinates (not verified). The points move by the same amount in both codes
+(net displacement after one period 5.27e-12). At N = 32 the final snapshots of the two codes differ by
+at most 1.3e-14 (density, internal energy) and 1e-15 in absolute velocity.
+
+20.4 Gate: periodic double shock tube (replacement of `shocktube_1d`)
+----------------------------------------------------------------------
+
+Test definition: `~/mm-reference/extra-examples/shocktube_double_1d/` and `examples/shocktube_double_1d/`
+(README there). Box 40, 256 cells, the Sod states of `shocktube_1d` twice; each half is checked with
+the three functions of AREPO's `shocktube_1d/check.py` and their tolerances, plus conservation to 1e-12.
+Outputs at t = 1.25, 2.5, 3.75, 5 (section 16, item 7).
+
+| | AREPO | GADGET-4 |
+|---|---|---|
+| checker | pass | pass |
+| L1 error at t = 5 (density, velocity, pressure; both halves) | 0.0111091 0.00895347 0.0113887 | 0.0111091 0.00895347 0.0113887 |
+| tolerance | 0.015625 | 0.015625 |
+| synchronization points | 995 | 995 |
+| mass / momentum / energy, relative change at t = 5 | 0 / 0 / 1.3e-16 | 0 / 9.9e-17 / 0 |
+| run time (1 rank) | 1.3 s | 1.3 s |
+
+Largest L1 difference between the codes over all snapshots: 6.0e-14; positions agree to 2e-15 of the
+box.
+
+20.5 Further checks
+-------------------
+
+| Check | Result |
+|-------|--------|
+| `RIEMANN_HLLC`, both tests, both codes | codes agree to round-off (largest L1 difference 5.5e-14). `wave_1d` passes; the double shock tube fails the total-variation limit of 1 % in velocity (1.0138) in both codes with identical numbers. AREPO's `shocktube_1d` uses the exact solver; the limit is not loosened. |
+| `VORONOI_STATIC_MESH`, both tests, both codes | `wave_1d` bitwise identical to AREPO, passes; double shock tube agrees to 1e-15 and fails the L1, total-variation and width limits in both codes identically (a static mesh is more diffusive). |
+| output fields (`CenterOfMass`, `Volume`, `PressureGradient`, `DensityGradient`, `VertexVelocity`) | agree with AREPO to 4e-12 after porting `UPDATE_GRADIENTS_FOR_OUTPUT`; before, the gradients were those of the previous synchronization point (differences up to 6 %). `SoundSpeed` equals (γP/ρ)^(1/2) to 2e-16 (AREPO cannot write it without `TREE_BASED_TIMESTEPS`). |
+| restart (double shock tube interrupted at t = 4.31, resumed) | all snapshots bitwise identical to the uninterrupted run |
+| rank count | not applicable: the 1D mesh runs on one rank, as in AREPO |
+| SPH regression `G2-gassphere` (switch off, 4 ranks) | 16 of 16 snapshots bitwise identical to the M0 baseline |
+| `VORONOI` without gas (N-GenIC box, 32^3 dark-matter particles, PM grid 64, 4 ranks, a = 0.0156 to 0.06) | 5 of 5 snapshots bitwise identical to the same configuration without `VORONOI` (as in M2) |
+| plain `make`: 1D (HLLC, outputs, `READ_MASS_AS_DENSITY_IN_INPUT`); 1D static mesh; 2D; 3D; 3D with PM, N-GenIC, `GENERATE_GAS_IN_ICS`, static mesh and outputs; 3D with FMM, hierarchical gravity, refinement options, HLLC | build, no warnings in the new code |
+| rejected at build time, as intended | `ONEDIMS` without `FORCE_EQUAL_TIMESTEPS`; `TREE_BASED_TIMESTEPS`; `ISOTHERM_EQS` |
+
+20.6 Points for the next milestones
+-----------------------------------
+
+- `exchange_primitive_variables*()`, `mesh_setup_exchange()` and `apply_flux_list()` have only run on
+  one rank, where nothing is exchanged. They are first exercised in M4.
+- `create_mesh()` always starts from the active cells (`voronoi_get_local_particles()`); the connectivity
+  list (`voronoi_dynamic_update.c`) comes with the 2D/3D mesh in M4 (design decision 4, section 6.3).
+- `READ_MASS_AS_DENSITY_IN_INPUT` is built but has not run (the 1D tests store masses).
+- The tree nodes need two velocity bounds for `TREE_BASED_TIMESTEPS` (section 8), still open.

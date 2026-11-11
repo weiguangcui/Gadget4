@@ -141,6 +141,24 @@ struct sph_particle_data : public sph_particle_data_hydrocore
   }
 
   inline MyFloat get_Hsml() { return Hsml; }
+
+  /*! "radius" of the cell: the radius of a sphere (2D: circle, 1D: segment) with the volume of the cell
+   *  (AREPO: get_cell_radius() in mesh/voronoi/voronoi.c) */
+  inline double get_cell_radius(void)
+  {
+    double cellrad;
+
+#ifdef TWODIMS
+    cellrad = sqrt(Volume / M_PI);
+#else /* #ifdef TWODIMS */
+#ifdef ONEDIMS
+    cellrad = 0.5 * Volume;
+#else  /* #ifdef ONEDIMS */
+    cellrad = pow(Volume * 3.0 / (4.0 * M_PI), 1.0 / 3);
+#endif /* #ifdef ONEDIMS #else */
+#endif /* #ifdef TWODIMS */
+    return cellrad;
+  }
 };
 
 #endif

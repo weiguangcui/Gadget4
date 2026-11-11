@@ -49,6 +49,7 @@
 #include "../data/cell_data.h"
 #include "../data/constants.h"
 #include "../data/dtypes.h"
+#include "../data/particle_data.h"
 #include "../sph/sph.h"
 
 #define GRADIENT_TYPE_NORMAL 0
@@ -194,14 +195,18 @@ struct fvs_stat
  *  neighbour tree. In this way the object keeps the tree interface (treeallocate, treebuild,
  *  update_velocities, ...) that the rest of GADGET-4 uses through sim::NgbTree.
  *
- *  State of the port: the class is a skeleton. The functions declared here are called at their places
- *  in the main loop, but the mesh construction and the finite-volume solver are not ported yet; all
- *  functions return at once if there are no gas cells, and mesh_init() stops runs that contain gas.
+ *  AREPO's global variables of the mesh and of the finite-volume solver are members of this class, and
+ *  so are its functions, which keep their AREPO names.
+ *
+ *  State of the port (milestone M3): the finite-volume solver (fluxes, Riemann solvers, update of the
+ *  primitive variables, vertex velocities) and the 1D mesh with its gradients. The construction of the
+ *  2D and 3D mesh is not ported yet; in these dimensions the functions of the mesh construction are
+ *  placeholders that stop a run with gas cells (mesh/mesh.cc).
  */
 class voronoi : public sph
 {
  public:
-  /* AREPO's global mesh variables */
+  /* AREPO's global mesh variables (mesh/voronoi/voronoi.c) */
   tessellation Mesh, DeRefMesh;
 
   int Nvc                   = 0;    /* number of connections */
@@ -210,29 +215,150 @@ class voronoi : public sph
   connection *DC            = NULL; /* Connections */
   int FirstUnusedConnection = 0;
 
-  /* start-up; has no direct counterpart in AREPO, where this is part of init() */
+  struct list_export_data *ListExports = NULL;
+  struct list_P_data *List_P           = NULL;
+  int NumGasInMesh                     = 0;
+  int *List_InMesh                     = NULL;
+  int Ninlist = 0, MaxNinlist = 0;
+
+  int CountInSphereTests = 0, CountInSphereTestsExact = 0;
+  int CountConvexEdgeTest = 0, CountConvexEdgeTestExact = 0;
+  int CountFlips = 0, Count_1_to_3_Flips2d = 0, Count_2_to_4_Flips2d = 0;
+  int Count_1_to_4_Flips = 0, Count_2_to_3_Flips = 0, Count_3_to_2_Flips = 0, Count_4_to_4_Flips = 0;
+  int Count_EdgeSplits = 0, Count_FaceSplits = 0;
+  int Count_InTetra = 0, Count_InTetraExact = 0;
+  int Largest_N_DP_Buffer = 0;
+
+  /* AREPO: allvars.h (communication of the mesh), ngbtree.h */
+  int *Mesh_Send_count  = NULL;
+  int *Mesh_Send_offset = NULL;
+  int *Mesh_Recv_count  = NULL;
+  int *Mesh_Recv_offset = NULL;
+  int Mesh_nimport = 0, Mesh_nexport = 0;
+
+  int *Ngb_Marker     = NULL;
+  int Ngb_MarkerValue = 0;
+
+  /* AREPO: hydro/finite_volume_solver.c */
+  struct primexch *PrimExch  = NULL;
+  struct grad_data *GradExch = NULL;
+
+  /* AREPO: hydro/gradients.c */
+  int N_Grad = 0;
+  struct grad_elements grad_elements[MAXGRADIENTS];
+  struct grad_elements *GDensity = NULL, *GVelx = NULL, *GVely = NULL, *GVelz = NULL, *GPressure = NULL, *GUtherm = NULL;
+
+  /* AREPO: allvars.h */
+  double EgyInjection = 0;
+  double boxSize_X = 0, boxHalf_X = 0;
+  double boxSize_Y = 0, boxHalf_Y = 0;
+  double boxSize_Z = 0, boxHalf_Z = 0;
+
+  /* new in GADGET-4 */
+  int MeshPrepared = 0; /*!< set once mesh_prepare() has been called */
+  int MeshExists   = 0; /*!< tells whether a mesh is allocated at present */
+
+  /* start-up; these functions have no direct counterpart in AREPO, where their content is part of begrun() and init() */
   void mesh_init(void);
+  void mesh_prepare(void);
+#ifdef VORONOI_STATIC_MESH
+  void create_static_mesh(void);
+#endif
 
   /* mesh/voronoi/voronoi.c */
   void create_mesh(void);
-  void mesh_setup_exchange(void);
+  int voronoi_get_local_particles(void);
   void free_mesh(void);
+  int compute_max_delaunay_radius(void);
+  void compute_voronoi_faces_and_volumes(void);
+  double nearest_x(double d);
+  double nearest_y(double d);
+  double nearest_z(double d);
+  double get_cell_radius(int i);
+  int face_get_normals(tessellation *T, int i, struct geometry *geom);
+
+  /* mesh/voronoi/voronoi_1d.c, voronoi_2d.c, voronoi_3d.c */
+  void initialize_and_create_first_tetra(tessellation *T);
+  void compute_circumcircles(tessellation *T);
+  void set_integers_for_point(tessellation *T, int pp);
+  int insert_point(tessellation *T, int pp, int ttstart);
+  int voronoi_ghost_search(tessellation *T);
+  int count_undecided_tetras(tessellation *T);
+#ifdef ONEDIMS
+  int voronoi_ghost_search_alternative(tessellation *T);
+#endif
+
+  /* mesh/voronoi/voronoi_dynamic_update.c */
+  int voronoi_get_connected_particles(tessellation *T);
+  void voronoi_update_connectivity(tessellation *T);
 
   /* mesh/voronoi/voronoi_exchange.c */
+  void mesh_setup_exchange(void);
   void exchange_primitive_variables(void);
   void exchange_primitive_variables_and_gradients(void);
 
   /* hydro/gradients.c, mesh/voronoi/voronoi_gradients_*.c */
+  void init_gradients(void);
+  void gradient_init(MyFloat *addr, MyFloat *addr_exch, MySingle *addr_grad, int type);
   void calculate_gradients(void);
+#ifdef ONEDIMS
+  double getValue(int i, int k);
+#ifdef OUTPUT_DIVVEL
+  void compute_divvel(void);
+#endif
+#endif
 
   /* mesh/set_vertex_velocities.c */
   void set_vertex_velocities(void);
 
   /* hydro/finite_volume_solver.c */
   void compute_interface_fluxes(tessellation *T);
+  int face_get_state(tessellation *T, int p, int i, struct state *st);
+  int face_check_responsibility_of_this_task(tessellation *T, int p1, int p2, struct state *st_L, struct state *st_R);
+  double face_timestep(struct state *state_L, struct state *state_R, double *hubble_a, double *atime);
+  void state_convert_to_local_frame(struct state *st, double *vel_face, double hubble_a, double atime);
+  void face_do_time_extrapolation(struct state *delta, struct state *st, double atime);
+  void face_do_spatial_extrapolation(struct state *delta, struct state *st, struct state *st_other);
+  void face_do_spatial_extrapolation_single_quantity(double *delta, double st, double st_other, MySingle *grad, double *dx,
+                                                     double *r);
+  void face_add_extrapolations(struct state *st_face, struct state *delta_time, struct state *delta_space, struct fvs_stat *stat);
+  void face_add_extrapolation(struct state *st_face, struct state *delta, struct fvs_stat *stat);
+  void face_turn_velocities(struct state *st, struct geometry *geom);
+  void face_turnback_velocities(struct state_face *st_face, struct geometry *geom);
+#if defined(RIEMANN_HLLC)
+  void flux_convert_to_lab_frame(struct state *st_L, struct state *st_R, double *vel_face, struct fluxes *flux);
+#endif
+  void face_turn_momentum_flux(struct fluxes *flux, struct geometry *geom);
+  void face_get_fluxes(struct state *st_L, struct state *st_R, struct state_face *st_face, struct fluxes *flux, struct geometry *geom,
+                       double *vel_face);
+  void face_limit_fluxes(struct state *st_L, struct state *st_R, struct state *st_center_L, struct state *st_center_R,
+                         struct fluxes *flux, double dt, double *count, double *count_reduced);
+  void apply_flux_list(void);
+  void fvs_initialize_statistics(struct fvs_stat *stat);
+  void fvs_evaluate_statistics(struct fvs_stat *stat);
+
+  /* hydro/riemann.c, hydro/riemann_hllc.c */
+#if defined(RIEMANN_HLLC)
+  double godunov_flux_3d_hllc(struct state *st_L, struct state *st_R, struct state_face *st_face, struct fluxes *flux);
+#else
+  double godunov_flux_3d(struct state *st_L, struct state *st_R, struct state_face *st_face);
+  void sample_solution_vacuum_left_3d(double S, struct state *st_R, struct state_face *st_face);
+  void sample_solution_vacuum_right_3d(double S, struct state *st_L, struct state_face *st_face);
+  void sample_solution_vacuum_generate_3d(double S, struct state *st_L, struct state *st_R, struct state_face *st_face);
+  void sample_solution_3d(double S, struct state *st_L, struct state *st_R, double Press, double Vel, struct state_face *st_face);
+  int riemann(struct state *st_L, struct state *st_R, double *Press, double *Vel);
+  void pressure_function(double P, struct state *st, double *F, double *FD);
+  double guess_for_pressure(struct state *st_L, struct state *st_R);
+#endif
 
   /* hydro/update_primitive_variables.c */
   void update_primitive_variables(void);
+  void set_pressure_of_cell(int i);
+  void set_pressure_of_cell_internal(particle_data *localP, sph_particle_data *localSphP, int i);
+  void do_validity_checks(particle_data *localP, sph_particle_data *localSphP, int i, struct pv_update_data *pvd);
+  void update_primitive_variables_single(particle_data *localP, sph_particle_data *localSphP, int i, struct pv_update_data *pvd);
+  void update_internal_energy(particle_data *localP, sph_particle_data *localSphP, int i, struct pv_update_data *pvd);
+  double get_sound_speed(int p);
 
 #ifdef REFINEMENT
   /* mesh/refinement.c */

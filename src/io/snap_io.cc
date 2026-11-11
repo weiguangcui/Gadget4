@@ -98,6 +98,42 @@ void snap_io::init_basic(simparticles *Sp_ptr)
              1, 1., -1., 1., 0., 0., All.UnitLength_in_cm);
 #endif
 
+#ifdef VORONOI
+  /* output fields of the cells, with the names and units of AREPO (io/io_fields.c). They are not read from initial
+   * conditions or snapshots: the mesh solver computes them at start-up. Fields of AREPO's type MySingle are declared as
+   * MEM_MY_FLOAT, which is the same type because VORONOI requires DOUBLEPRECISION=1. */
+#ifdef OUTPUT_CSND
+  init_field("CSND", "SoundSpeed", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].Csnd, NULL, GAS_ONLY, 1, 0.,
+             0., 0., 0., 1., All.UnitVelocity_in_cm_per_s);
+#endif
+
+#ifdef OUTPUT_PRESSURE_GRADIENT
+  init_field("GRAP", "PressureGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].Grad.dpress[0], NULL,
+             GAS_ONLY, 1, -4.0, 3.0, -4.0, 1.0, 2.0,
+             All.UnitDensity_in_cgs * All.UnitVelocity_in_cm_per_s * All.UnitVelocity_in_cm_per_s / All.UnitLength_in_cm);
+#endif
+
+#ifdef OUTPUT_DENSITY_GRADIENT
+  init_field("GRAR", "DensityGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].Grad.drho[0], NULL,
+             GAS_ONLY, 1, -4., 3., -4., 1., 0., All.UnitDensity_in_cgs / All.UnitLength_in_cm);
+#endif
+
+#ifdef OUTPUT_VOLUME
+  init_field("VOL ", "Volume", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].Volume, NULL, GAS_ONLY, 1, 3.,
+             -3., 3., 0., 0., All.UnitLength_in_cm * All.UnitLength_in_cm * All.UnitLength_in_cm);
+#endif
+
+#ifdef OUTPUT_VERTEX_VELOCITY
+  init_field("VEVE", "VertexVelocity", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].VelVertex[0], NULL,
+             GAS_ONLY, 1, 1., 0., 0., 0., 1., All.UnitVelocity_in_cm_per_s);
+#endif
+
+#ifdef OUTPUT_CENTER_OF_MASS
+  init_field("CMCE", "CenterOfMass", MEM_MY_DOUBLE, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].Center[0], NULL,
+             GAS_ONLY, 1, 1., -1., 1., 0., 0., All.UnitLength_in_cm);
+#endif
+#endif /* #ifdef VORONOI */
+
 #ifdef OUTPUT_ACCELERATION
 #ifdef OUTPUT_ACCELERATIONS_IN_HALF_PRECISION
   All.accel_normalize_fac = 10.0 * All.Hubble * (100.0 * 1.0e5 / All.UnitVelocity_in_cm_per_s);

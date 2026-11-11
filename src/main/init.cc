@@ -335,6 +335,28 @@ void sim::init(int RestartSnapNum)
         }
     }
 
+#if defined(VORONOI) && (defined(ONEDIMS) || defined(TWODIMS))
+  /* set unused coordinate values in 1d and 2d simulations to zero; this is needed for correct interfaces (as in AREPO) */
+  {
+    int nonzero_vel = 0;
+
+    for(int i = 0; i < Sp.NumPart; i++)
+      {
+#ifdef ONEDIMS
+        Sp.P[i].IntPos[1] = 0;
+        if(Sp.P[i].Vel[1] != 0)
+          nonzero_vel = 1;
+#endif
+        Sp.P[i].IntPos[2] = 0;
+        if(Sp.P[i].Vel[2] != 0)
+          nonzero_vel = 1;
+      }
+
+    if(nonzero_vel > 0)
+      warn("Initial velocity in an unused dimension is nonzero in a 1d or 2d simulation! Make sure you really want this!");
+  }
+#endif
+
   for(int i = 0; i < TIMEBINS; i++)
     All.Ti_begstep[i] = 0;
 

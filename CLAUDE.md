@@ -63,7 +63,8 @@ examples, `DIR` may be any directory that holds a `Config.sh` (the build goes to
 | `arepo-351aa81/arepo/run/examples/<test>/` | AREPO reference run of each example (snapshots, logs) |
 | `arepo-351aa81/results.json` | pass/fail and timings of the AREPO reference runs |
 | `run_arepo_examples.py` | driver: `create.py` → `make` → run → `check.py` for AREPO; `--check-only` re-checks |
-| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server) |
+| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; `shocktube_double_1d`: M3 replacement test) |
+| `gadget4-runs/<test>/` | GADGET-4 runs of the tests (`run_gadget4_examples.py`), with `results.json` |
 | `music-src/` | MUSIC and the zoom ICs made with it by the user (the AI may not compile or run MUSIC) |
 | `gadget4-example-ics/` | IC package of the GADGET-4 examples |
 | `compare_snapshots.py` | compares two snapshot directories dataset by dataset, matched by particle ID |
@@ -77,6 +78,17 @@ AREPO reference suite (each `check.py` writes its plots to `<run directory>/plot
 
     python3 ~/mm-reference/run_arepo_examples.py [test ...]
     python3 ~/mm-reference/run_arepo_examples.py --check-only
+
+GADGET-4 mesh tests (same logic, AREPO's checkers; run directories and `results.json` in `~/mm-reference/gadget4-runs/`).
+Settings come from `examples/<test>/` if present, else AREPO's are translated with `tools/arepo_to_gadget4.py`:
+
+    python3 ~/mm-reference/run_gadget4_examples.py [--no-plots] [--ncells N] [--tag T --config-add OPT ...] [test ...]
+    python3 ~/mm-reference/run_variant_both.py <test> <tag> OPT [OPT ...]    # extra options in both codes, then compared
+    python3 ~/mm-reference/compare_runs_l1.py <run dir A> <run dir B>         # L1 difference, snapshot by snapshot
+
+Side-by-side comparisons need identical output times: GADGET-4 rounds output times to multiples of the largest
+power-of-two step <= MaxSizeTimestep (the translator warns). GADGET-4 returns 0 after a parameter-file error, so
+check that a run reached its final time (the driver does).
 
 SPH regression (must stay bitwise identical with the mesh switch off):
 

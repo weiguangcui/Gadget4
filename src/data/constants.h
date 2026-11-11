@@ -361,11 +361,29 @@
 #error "VORONOI cannot be used together with ADAPTIVE_HYDRO_SOFTENING yet"
 #endif
 
+#if defined(ISOTHERM_EQS)
+#error "VORONOI cannot be used together with ISOTHERM_EQS yet"
+#endif
+
+#if defined(LONG_X_BITS) || defined(LONG_Y_BITS) || defined(LONG_Z_BITS)
+#error "VORONOI cannot be used together with stretched boxes (LONG_X_BITS, LONG_Y_BITS, LONG_Z_BITS) yet"
+#endif
+
 /* moving-mesh options whose code is not ported yet; an option is taken off this list by the milestone that ports it */
-#if defined(RIEMANN_HLLC) || defined(REGULARIZE_MESH_CM_DRIFT) || defined(TREE_BASED_TIMESTEPS) || defined(JEANS_REFINEMENT) || \
-    defined(READ_MASS_AS_DENSITY_IN_INPUT) || defined(OUTPUT_CENTER_OF_MASS) || defined(OUTPUT_VOLUME) ||                      \
-    defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) || defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_CSND)
+#if defined(TREE_BASED_TIMESTEPS) || defined(JEANS_REFINEMENT) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE)
 #error "One of the selected moving-mesh options is not available yet"
+#endif
+
+/* the 1D mesh holds all cells at every synchronization point (as in AREPO, whose 1D examples all use this option) */
+#if defined(ONEDIMS) && !defined(FORCE_EQUAL_TIMESTEPS)
+#error "VORONOI with ONEDIMS requires FORCE_EQUAL_TIMESTEPS"
+#endif
+
+/* as in AREPO (main/allvars.h): if gradients are written to snapshots, they are computed anew right before the output,
+ * so that they belong to the state that is written */
+#if defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) || defined(OUTPUT_VELOCITY_GRADIENT) || \
+    defined(OUTPUT_DIVVEL) || defined(OUTPUT_CURLVEL)
+#define UPDATE_GRADIENTS_FOR_OUTPUT
 #endif
 
 /* as in AREPO: REFINEMENT stands for refinement or derefinement being enabled */

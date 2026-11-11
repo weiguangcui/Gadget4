@@ -736,13 +736,23 @@ and the code are ported from the public version of AREPO (Springel
 options keep their AREPO names. The design is described in
 `documentation/moving_mesh_design.md`.
 
-**Status: work in progress.** At present these options are only
-registered in the build system. A code built with `VORONOI` compiles
-and runs simulations without gas, but stops at start-up if the initial
-conditions contain gas, because the mesh construction and the
-finite-volume solver are not ported yet. Options that have no code
-behind them yet stop the compilation with an error message. The
-entries below describe the intended behaviour.
+**Status: work in progress.** The finite-volume solver (exact and
+HLLC Riemann solvers, slope-limited reconstruction, the two flux
+half-steps of Pakmor et al. 2016, mesh motion and regularization) and
+the one-dimensional mesh are ported. Gas can therefore be simulated in
+1D (`ONEDIMS`), on one MPI rank and with `FORCE_EQUAL_TIMESTEPS`, as in
+AREPO's 1D examples. The 2D and 3D mesh, the coupling of the cells to
+gravity, comoving integration and refinement are not ported yet: a code
+built with `VORONOI` runs simulations without gas in any configuration,
+but stops at start-up (or at the first refinement step) if a
+simulation with gas needs one of these parts. Options that have no
+code behind them at all yet (`TREE_BASED_TIMESTEPS`,
+`JEANS_REFINEMENT`, `OUTPUT_SURFACE_AREA`, `OUTPUT_MESH_FACE_ANGLE`)
+stop the compilation with an error message. The entries below describe
+the intended behaviour.
+
+The script `tools/arepo_to_gadget4.py` translates the `Config.sh` and
+`param.txt` of an AREPO run into those of GADGET-4.
 
 -------
 
@@ -762,9 +772,11 @@ options, `INITIAL_CONDITIONS_CONTAIN_ENTROPY`, `OUTPUT_ENTROPY`,
 `LEAN` or `RANDOMIZE_DOMAINCENTER`. In 2D and 3D the code needs the
 GMP library for exact geometric predicates. With `TWODIMS` or
 `ONEDIMS` the mesh is two- or one-dimensional. For the time being,
-`VORONOI` can also not be combined with `COOLING`, `FOF`, `LIGHTCONE`
-and `ADAPTIVE_HYDRO_SOFTENING`; these restrictions are lifted as the
-port proceeds.
+`VORONOI` can also not be combined with `COOLING`, `FOF`, `LIGHTCONE`,
+`ADAPTIVE_HYDRO_SOFTENING`, `ISOTHERM_EQS` and the stretched boxes
+(`LONG_X_BITS` etc.); these restrictions are lifted as the port
+proceeds. With `ONEDIMS`, `FORCE_EQUAL_TIMESTEPS` is required, because
+the 1D mesh always contains all cells.
 
 -------
 
@@ -874,13 +886,18 @@ Outputs the volume of each cell.
 
 **OUTPUT_PRESSURE_GRADIENT**
 
-Outputs the pressure gradient of each cell.
+Outputs the pressure gradient of each cell. As in AREPO, the gradients
+are computed anew right before a snapshot is written whenever a
+gradient is part of the output (this option, `OUTPUT_DENSITY_GRADIENT`,
+`OUTPUT_DIVVEL` or `OUTPUT_CURLVEL`), so that they belong to the
+state in the snapshot.
 
 -------
 
 **OUTPUT_DENSITY_GRADIENT**
 
-Outputs the density gradient of each cell.
+Outputs the density gradient of each cell (see
+`OUTPUT_PRESSURE_GRADIENT`).
 
 -------
 
@@ -905,8 +922,8 @@ the cell is from being round.
 
 **OUTPUT_CSND**
 
-Outputs the sound speed of each cell as used by the tree-based
-timestep criterion.
+Outputs the sound speed of each cell. (Unlike in AREPO, this option
+does not require `TREE_BASED_TIMESTEPS`.)
 
 -------
 

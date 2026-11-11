@@ -267,6 +267,9 @@ struct global_data_all_processes : public parameters
   double MinVolume;
   double MaxVolume;
 #endif
+
+  double TotCountReducedFluxes; /*!< number of faces at which the flux limiter reduced the flux, summed over the run */
+  double TotCountFluxes;        /*!< number of faces across which fluxes were exchanged, summed over the run */
 #endif /* #ifdef VORONOI */
 
   int CPU_TimeBinCountMeasurements[TIMEBINS];

@@ -144,6 +144,7 @@ ALLOC_TOLERANCE
 #internally used by the moving-mesh code (VORONOI)
 REFINEMENT
 USEDBITS
+UPDATE_GRADIENTS_FOR_OUTPUT
 
 #to be moved to Template COnfig, or removed from code
 

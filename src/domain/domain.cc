@@ -42,6 +42,11 @@
 #include "../system/system.h"
 #include "../time_integration/timestep.h"
 
+#if defined(VORONOI) && defined(ONEDIMS)
+template <>
+void domain<simparticles>::voronoi_1D_order(void); /* defined in mesh/voronoi/voronoi_1d.cc */
+#endif
+
 /*! This is the main routine for the domain decomposition.  It acts as a
  *  driver routine that allocates various temporary buffers, maps the
  *  particles back onto the periodic box if needed, and then does the
@@ -105,6 +110,10 @@ void domain<partset>::domain_decomposition(domain_options mode)
       TIMER_STOPSTART(CPU_DOMAIN, CPU_PEANO);
 
       peano_hilbert_order(domain_key);
+
+#if defined(VORONOI) && defined(ONEDIMS)
+      voronoi_1D_order(); /* the 1D mesh needs the cells in the order of their positions */
+#endif
 
       TIMER_STOPSTART(CPU_PEANO, CPU_DOMAIN);
     }
