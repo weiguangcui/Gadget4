@@ -132,6 +132,19 @@ void snap_io::init_basic(simparticles *Sp_ptr)
   init_field("CMCE", "CenterOfMass", MEM_MY_DOUBLE, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].Center[0], NULL,
              GAS_ONLY, 1, 1., -1., 1., 0., 0., All.UnitLength_in_cm);
 #endif
+
+#ifdef OUTPUT_SURFACE_AREA
+  init_field("AREA", "SurfaceArea", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].SurfaceArea, NULL, GAS_ONLY,
+             1, 2., -2., 2., 0., 0., All.UnitLength_in_cm * All.UnitLength_in_cm);
+
+  init_field("NFAC", "NumFacesCell", MEM_INT, FILE_INT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].CountFaces, NULL, GAS_ONLY, 0, 0., 0.,
+             0., 0., 0., 0.);
+#endif
+
+#ifdef OUTPUT_MESH_FACE_ANGLE
+  init_field("FACA", "MaxFaceAngle", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].MaxFaceAngle, NULL,
+             GAS_ONLY, 0, 0., 0., 0., 0., 0., 0.);
+#endif
 #endif /* #ifdef VORONOI */
 
 #ifdef OUTPUT_ACCELERATION
@@ -232,11 +245,16 @@ void snap_io::init_basic(simparticles *Sp_ptr)
 #endif
 
 #ifdef OUTPUT_VELOCITY_GRADIENT
+#ifdef VORONOI /* the gradient estimate of the cells (AREPO: io/io_fields.c) */
+  init_field("GRAV", "VelocityGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 9, A_SPHP, &Sp->SphP[0].Grad.dvel[0][0], 0,
+             GAS_ONLY, 1, 0., 1., -1., 0., 1., All.UnitVelocity_in_cm_per_s / All.UnitLength_in_cm);
+#else
 #ifndef IMPROVED_VELOCITY_GRADIENTS
 #error "The option OUTPUT_VELOCITY_GRADIENT requires IMPROVED_VELOCITY_GRADIENTS"
 #endif
   init_field("GRAV", "VelocityGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, 9, A_SPHP, &Sp->SphP[0].dvel[0][0], 0,
              GAS_ONLY, 0, 0, 0, 0, 0, 0, 0);
+#endif
 #endif
 
 #ifdef OUTPUT_COOLHEAT

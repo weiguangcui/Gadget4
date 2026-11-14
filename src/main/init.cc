@@ -508,6 +508,9 @@ void sim::init(int RestartSnapNum)
   All.Ti_Current = 0;
 
 #ifdef VORONOI
+  /* first guess for the search radius of the cells in the mesh construction */
+  setup_smoothinglengths();
+
   /* start-up of the moving-mesh solver; takes the place of the SPH density loop and entropy conversion */
   NgbTree.mesh_init();
 #else
@@ -667,6 +670,80 @@ void sim::setup_smoothinglengths(void)
 
       GravTree.treefree();
     }
+}
+#else
+/*! \brief Sets a first guess for the search radius of the cells.
+ *
+ *  The construction of the first mesh starts its search for the neighbours of a cell with the radius
+ *  SphP.MaxDelaunayRadius. As in AREPO's setup_smoothinglengths() (src/init/init.c of the public version, commit
+ *  351aa81), the guess is the radius that should hold All.DesNumNgb cells, taken from a tree of the cells in which
+ *  every cell counts with the same weight. AREPO then makes the number of neighbours exact with a density loop; this
+ *  is left out here, because the radius only determines how many search iterations the first mesh needs, not the mesh.
+ */
+void sim::setup_smoothinglengths(void)
+{
+#ifdef ONEDIMS
+  for(int i = 0; i < Sp.NumGas; i++)
+    Sp.SphP[i].Hsml = Sp.SphP[i].MaxDelaunayRadius = 0; /* not used by the 1D mesh */
+#else
+  Sp.TimeBinsGravity.NActiveParticles = 0;
+
+  for(int i = 0; i < Sp.NumGas; i++)
+    Sp.TimeBinsGravity.ActiveParticleList[Sp.TimeBinsGravity.NActiveParticles++] = i;
+
+  sumup_large_ints(1, &Sp.TimeBinsGravity.NActiveParticles, &Sp.TimeBinsGravity.GlobalNActiveParticles, Communicator);
+
+  if(Sp.TimeBinsGravity.GlobalNActiveParticles > 0)
+    {
+      mpi_printf("INIT: Setup search radii of the cells.\n");
+
+      double *save_masses = (double *)Mem.mymalloc("save_masses", Sp.NumGas * sizeof(double));
+
+      for(int i = 0; i < Sp.NumGas; i++)
+        {
+          save_masses[i] = Sp.P[i].getMass();
+          Sp.P[i].setMass(1.0);
+        }
+
+      GravTree.treeallocate(Sp.NumPart, &Sp, &Domain);
+      GravTree.treebuild(Sp.TimeBinsGravity.NActiveParticles, Sp.TimeBinsGravity.ActiveParticleList);
+
+      for(int i = 0; i < Sp.NumGas; i++)
+        {
+          int no = GravTree.Father[i];
+
+          while(10 * All.DesNumNgb * Sp.P[i].getMass() > GravTree.get_nodep(no)->mass)
+            {
+              int p = GravTree.get_nodep(no)->father;
+
+              if(p < 0)
+                break;
+
+              no = p;
+            }
+
+          double len;
+          if(GravTree.get_nodep(no)->level > 0)
+            len = (((MyIntPosType)1) << (BITS_FOR_POSITIONS - GravTree.get_nodep(no)->level)) * Sp.FacIntToCoord;
+          else
+            len = Sp.RegionLen;
+
+#ifndef TWODIMS
+          Sp.SphP[i].Hsml = pow(3.0 / (4 * M_PI) * All.DesNumNgb * Sp.P[i].getMass() / GravTree.get_nodep(no)->mass, 1.0 / 3) * len;
+#else
+          Sp.SphP[i].Hsml = pow(1.0 / (M_PI)*All.DesNumNgb * Sp.P[i].getMass() / GravTree.get_nodep(no)->mass, 1.0 / 2) * len;
+#endif
+          Sp.SphP[i].MaxDelaunayRadius = Sp.SphP[i].Hsml;
+        }
+
+      GravTree.treefree();
+
+      for(int i = 0; i < Sp.NumGas; i++)
+        Sp.P[i].setMass(save_masses[i]);
+
+      Mem.myfree(save_masses);
+    }
+#endif
 }
 #endif
 

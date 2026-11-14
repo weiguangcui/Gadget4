@@ -107,13 +107,6 @@ void voronoi::mesh_init(void)
   if(Tp->TotNumGas == 0)
     return;
 
-#ifndef ONEDIMS
-  Terminate(
-      "VORONOI: the simulation contains %lld gas cells, but the construction of the %dD mesh is not ported yet.\nAt present a "
-      "code built with VORONOI can run gas only in 1D (ONEDIMS).",
-      (long long)Tp->TotNumGas, DIMS);
-#endif
-
 #if defined(SELFGRAVITY) || defined(EXTERNALGRAVITY)
   Terminate("VORONOI: the simulation contains %lld gas cells, but the coupling of the cells to gravity is not ported yet.",
             (long long)Tp->TotNumGas);
@@ -161,8 +154,7 @@ void voronoi::mesh_init(void)
       for(int j = 0; j < 3; j++)
         SphP[i].Center[j] = pos[j];
 
-      SphP[i].Hsml              = 0;
-      SphP[i].MaxDelaunayRadius = 0;
+      /* (SphP.Hsml and SphP.MaxDelaunayRadius were set by sim::setup_smoothinglengths()) */
       SphP[i].ActiveArea        = 0;
       SphP[i].SurfaceArea       = 0;
       SphP[i].first_connection  = -1;
@@ -304,49 +296,6 @@ void voronoi::not_ported_yet(const char *func)
 }
 
 /* placeholders */
-
-#ifndef ONEDIMS
-/* construction of the 2D and 3D mesh (voronoi_2d.c, voronoi_3d.c, voronoi_ghost_search.c, voronoi.c) and its
- * gradients (voronoi_gradients_lsf.c): milestones M4 and M5 */
-
-void voronoi::initialize_and_create_first_tetra(tessellation *T) { not_ported_yet(__func__); }
-
-void voronoi::compute_circumcircles(tessellation *T) { not_ported_yet(__func__); }
-
-void voronoi::set_integers_for_point(tessellation *T, int pp) { not_ported_yet(__func__); }
-
-int voronoi::insert_point(tessellation *T, int pp, int ttstart)
-{
-  not_ported_yet(__func__);
-  return 0;
-}
-
-int voronoi::voronoi_ghost_search(tessellation *T)
-{
-  not_ported_yet(__func__);
-  return 0;
-}
-
-int voronoi::count_undecided_tetras(tessellation *T)
-{
-  not_ported_yet(__func__);
-  return 0;
-}
-
-void voronoi::compute_voronoi_faces_and_volumes(void) { not_ported_yet(__func__); }
-
-void voronoi::calculate_gradients(void) { not_ported_yet(__func__); }
-#endif
-
-/* connectivity between meshes (voronoi_dynamic_update.c): milestone M4 */
-
-int voronoi::voronoi_get_connected_particles(tessellation *T)
-{
-  not_ported_yet(__func__);
-  return 0;
-}
-
-void voronoi::voronoi_update_connectivity(tessellation *T) { not_ported_yet(__func__); }
 
 #ifdef REFINEMENT
 void voronoi::do_derefinements_and_refinements(void) { not_ported_yet(__func__); }

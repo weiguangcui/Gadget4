@@ -739,17 +739,17 @@ options keep their AREPO names. The design is described in
 **Status: work in progress.** The finite-volume solver (exact and
 HLLC Riemann solvers, slope-limited reconstruction, the two flux
 half-steps of Pakmor et al. 2016, mesh motion and regularization) and
-the one-dimensional mesh are ported. Gas can therefore be simulated in
-1D (`ONEDIMS`), on one MPI rank and with `FORCE_EQUAL_TIMESTEPS`, as in
-AREPO's 1D examples. The 2D and 3D mesh, the coupling of the cells to
+the mesh construction in 1D, 2D and 3D are ported, including local
+timesteps and the tree-based timestep criterion. Pure hydrodynamics in
+a periodic box can therefore be simulated in any dimension, in 2D and
+3D on any number of MPI ranks (the 1D mesh runs on one rank and needs
+`FORCE_EQUAL_TIMESTEPS`, as in AREPO). The coupling of the cells to
 gravity, comoving integration and refinement are not ported yet: a code
 built with `VORONOI` runs simulations without gas in any configuration,
 but stops at start-up (or at the first refinement step) if a
-simulation with gas needs one of these parts. Options that have no
-code behind them at all yet (`TREE_BASED_TIMESTEPS`,
-`JEANS_REFINEMENT`, `OUTPUT_SURFACE_AREA`, `OUTPUT_MESH_FACE_ANGLE`)
-stop the compilation with an error message. The entries below describe
-the intended behaviour.
+simulation with gas needs one of these parts. `JEANS_REFINEMENT` has no
+code behind it yet and stops the compilation with an error message.
+The entries below describe the intended behaviour.
 
 The script `tools/arepo_to_gadget4.py` translates the `Config.sh` and
 `param.txt` of an AREPO run into those of GADGET-4.
@@ -827,7 +827,9 @@ parameter `CellMaxAngleFactor` in place of `CellShapingFactor`.
 Enables a non-local timestep criterion for cells, which limits the
 timestep by the arrival time of signals from all other cells, found
 with a walk of the neighbour tree. Without this option only the local
-Courant criterion is used.
+Courant criterion is used. The criterion is AREPO's; the tree walk is
+exact, i.e. it never skips the cell that sets the timestep, which
+AREPO's walk can do (see `documentation/moving_mesh_design.md`).
 
 -------
 
@@ -909,7 +911,8 @@ Outputs the velocity of the mesh-generating points.
 
 **OUTPUT_SURFACE_AREA**
 
-Outputs the surface area of each cell.
+Outputs the surface area of each cell (`SurfaceArea`) and the number
+of its faces (`NumFacesCell`).
 
 -------
 
@@ -1154,7 +1157,9 @@ for particles of type 0) to the snapshot files.
 
 This outputs the SPH estimates of the velocity gradients to the
 snapshot files, separately for the vx, vy, and vz components, i.e. one
-gets three 3-vectors.
+gets three 3-vectors. With `VORONOI`, the gradient estimates of the
+cells are written, and the option does not need
+`IMPROVED_VELOCITY_GRADIENTS`.
 
 -------
 
@@ -1178,14 +1183,18 @@ field, only the viscous heating from the artificial viscosity is.
 **OUTPUT_DIVVEL**
 
 With this option, one can request an output of the velocity divergence
-for each SPH particle in the snapshot files.
+for each SPH particle in the snapshot files. With `VORONOI`, the
+divergence of each cell is computed from the fluxes of the velocity
+through its faces.
 
 -------
 
 **OUTPUT_CURLVEL**
 
 Likewise for the curl of the velocity field of all SPH particles,
-which is output in snapshots when this option is activated.
+which is output in snapshots when this option is activated. With
+`VORONOI`, the magnitude of the curl is taken from the velocity
+gradients of the cell.
 
 -------
 

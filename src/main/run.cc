@@ -117,6 +117,10 @@ void sim::run(void)
           if(NgbTree.MeshExists)
             NgbTree.free_mesh();
 #endif
+#ifdef VORONOI
+          /* the list of the neighbours of the cells refers to the storage order of the cells: it is dropped */
+          NgbTree.voronoi_free_connectivity();
+#endif
 
           NgbTree.treefree();
           Domain.domain_free();

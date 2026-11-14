@@ -457,6 +457,8 @@ void sim::do_hydro_step_first_half(void)
        * refers to: the mesh is constructed anew after it (AREPO has no domain decomposition at this place) */
       if(NgbTree.MeshExists)
         NgbTree.free_mesh();
+
+      NgbTree.voronoi_free_connectivity();
 #endif
 
       NgbTree.treefree();

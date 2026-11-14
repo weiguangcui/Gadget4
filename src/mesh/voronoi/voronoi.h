@@ -217,6 +217,13 @@ typedef struct tessellation_data
   mesh_alloc_facs Indi;
 } tessellation;
 
+#ifndef ONEDIMS
+/* mesh/voronoi/mpz_extension.cc (AREPO: utils/mpz_extension.c) */
+void MY_mpz_set_si(mpz_t dest, signed long long int val);
+void MY_mpz_mul_si(mpz_t prod, mpz_t mult, signed long long int val);
+void MY_mpz_sub_ui(mpz_t prod, mpz_t mult, unsigned long long int val);
+#endif
+
 /* quick function to compare a point to the infinity point */
 static inline int isInfinity(point *p) { return p->x == MAX_DOUBLE_NUMBER; }
 

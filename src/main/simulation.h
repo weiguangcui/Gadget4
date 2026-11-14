@@ -131,9 +131,7 @@ class sim : public pinning, public test_io_bandwidth
   void check_omega(void);
 #endif
 
-#ifndef VORONOI
   void setup_smoothinglengths(void);
-#endif
   void recreate_unique_ids(void);
   void test_id_uniqueness(void);
   int check_for_interruption_of_run(void);

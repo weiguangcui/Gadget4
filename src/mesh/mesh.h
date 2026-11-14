@@ -198,10 +198,10 @@ struct fvs_stat
  *  AREPO's global variables of the mesh and of the finite-volume solver are members of this class, and
  *  so are its functions, which keep their AREPO names.
  *
- *  State of the port (milestone M3): the finite-volume solver (fluxes, Riemann solvers, update of the
- *  primitive variables, vertex velocities) and the 1D mesh with its gradients. The construction of the
- *  2D and 3D mesh is not ported yet; in these dimensions the functions of the mesh construction are
- *  placeholders that stop a run with gas cells (mesh/mesh.cc).
+ *  State of the port (milestones M4 and M5): the finite-volume solver (fluxes, Riemann solvers, update of
+ *  the primitive variables, vertex velocities), the mesh construction in 1D, 2D and 3D with its gradients,
+ *  and the tree-based timestep criterion. The refinement is a placeholder that stops a run with gas cells
+ *  (mesh/mesh.cc).
  */
 class voronoi : public sph
 {
@@ -228,6 +228,31 @@ class voronoi : public sph
   int Count_EdgeSplits = 0, Count_FaceSplits = 0;
   int Count_InTetra = 0, Count_InTetraExact = 0;
   int Largest_N_DP_Buffer = 0;
+
+  /* AREPO: mesh/voronoi/voronoi_ghost_search.c */
+  point *DP_Buffer    = NULL;
+  int MaxN_DP_Buffer = 0, N_DP_Buffer = 0;
+  int NadditionalPoints = 0;
+  int *send_count_new   = NULL;
+
+  /* new in GADGET-4: list of the tree nodes of other ranks in which a ghost search has to be continued */
+  struct ghost_search_export_data
+  {
+    int Task;  /*!< rank that stores the node */
+    int Index; /*!< index of the Delaunay tetrahedron that is tested */
+    int Node;  /*!< top-level node to be opened */
+    int Seq;   /*!< position in the list, makes the order of the sorted list unique */
+  };
+  ghost_search_export_data *GhostExports = NULL;
+  int NGhostExports = 0, MaxNGhostExports = 0;
+
+  unsigned char *Edge_visited   = NULL;
+  struct area_list_data *AreaList = NULL;
+  int Narea = 0, MaxNarea = 0;
+
+  /* AREPO: mesh/voronoi/voronoi.h, voronoi_2d.c, voronoi_3d.c */
+  int DPinfinity        = 0;
+  double CentralOffsetX = 0, CentralOffsetY = 0, CentralOffsetZ = 0, ConversionFac = 0;
 
   /* AREPO: allvars.h (communication of the mesh), ngbtree.h */
   int *Mesh_Send_count  = NULL;
@@ -271,6 +296,10 @@ class voronoi : public sph
   void free_mesh(void);
   int compute_max_delaunay_radius(void);
   void compute_voronoi_faces_and_volumes(void);
+#ifndef ONEDIMS
+  void apply_area_list(void);
+  void derefine_refine_compute_volumes(double *vol);
+#endif
   double nearest_x(double d);
   double nearest_y(double d);
   double nearest_z(double d);
@@ -286,11 +315,76 @@ class voronoi : public sph
   int count_undecided_tetras(tessellation *T);
 #ifdef ONEDIMS
   int voronoi_ghost_search_alternative(tessellation *T);
+#else
+  void set_integers_for_pointer(point *p);
+  void update_circumcircle(tessellation *T, int tt);
+  void process_edge_faces_and_volumes(tessellation *T, int tt, int nr);
+  int derefine_refine_get_triangles(tessellation *T, int tt, int nr, point *dtip, triangle *trilist, int ntri, int max_n_tri);
+  double get_tri_volume(int i, triangle *trilist);
+  int derefine_add_point_and_split_tri(int q, triangle *trilist, int ntri, int max_ntri, double vol);
+  void derefine_refine_process_edge(tessellation *T, double *vol, int tt, int nr);
+#ifdef TWODIMS
+  /* mesh/voronoi/voronoi_2d.c */
+  void make_a_2_to_4_flip(tessellation *T, int pp, int tt0, int tt1, int tt2, int tt3, int i0, int j0);
+  void make_a_1_to_3_flip(tessellation *T, int pp, int tt0, int tt1, int tt2);
+  void check_edge_and_flip_if_needed(tessellation *T, int ip, int it);
+  int get_triangle(tessellation *T, int pp, int *moves, int *degenerate_flag, int ttstart);
+  int solve_linear_equations_2d(double *m, double *res);
+  int FindTriangle(tessellation *T, int tt, int pp, int *degnerate_flag, int *nexttetra);
+  int InCircle_Quick(tessellation *T, int pp0, int pp1, int pp2, int pp);
+  int InCircle_Errorbound(tessellation *T, int pp0, int pp1, int pp2, int pp);
+  int InCircle_Exact(tessellation *T, int pp0, int pp1, int pp2, int pp);
+  double test_triangle_orientation(tessellation *T, int pp0, int pp1, int pp2);
+  int Orient2d_Quick(tessellation *T, int pp0, int pp1, int pp2);
+  int Orient2d_Exact(tessellation *T, int pp0, int pp1, int pp2);
+#else
+  /* mesh/voronoi/voronoi_3d.c */
+  int convex_edge_test(tessellation *T, int tt, int tip, int *edgenr);
+  void make_a_face_split(tessellation *T, int tt0, int face_nr, int pp, int tt1, int tt2, int qq1, int qq2);
+  void make_an_edge_split(tessellation *T, int tt0, int edge_nr, int count, int pp, int *ttlist);
+  void make_a_4_to_4_flip(tessellation *T, int tt, int tip_index, int edge_nr);
+  void make_a_1_to_4_flip(tessellation *T, int pp, int tt0, int tt1, int tt2, int tt3);
+  void make_a_3_to_2_flip(tessellation *T, int tt0, int tt1, int tt2, int tip, int edge, int bottom);
+  void make_a_2_to_3_flip(tessellation *T, int tt0, int tip, int tt1, int bottom, int qq, int tt2);
+  int get_tetra(tessellation *T, point *p, int *moves, int ttstart, int *flag, int *edgeface_nr);
+  int InTetra(tessellation *T, int tt, point *p, int *edgeface_nr, int *nexttetra);
+  void calc_mpz_determinant(mpz_t det, mpz_t ax, mpz_t ay, mpz_t az, mpz_t bx, mpz_t by, mpz_t bz, mpz_t cx, mpz_t cy, mpz_t cz);
+  void get_circumcircle_exact(tessellation *T, int tt, double *x, double *y, double *z);
+  int test_tetra_orientation(point *p0, point *p1, point *p2, point *p3);
+  double calculate_tetra_volume(point *p0, point *p1, point *p2, point *p3);
+  int solve_linear_equations(double *m, double *res);
+  int InSphere_Exact(point *p0, point *p1, point *p2, point *p3, point *p);
+  int InSphere_Quick(point *p0, point *p1, point *p2, point *p3, point *p);
+  int InSphere_Errorbound(point *p0, point *p1, point *p2, point *p3, point *p);
+  int Orient3d_Exact(point *p0, point *p1, point *p2, point *p3);
+  int Orient3d_Quick(point *p0, point *p1, point *p2, point *p3);
+  int Orient3d(point *p0, point *p1, point *p2, point *p3);
+#endif
+
+  /* mesh/voronoi/voronoi_ghost_search.c */
+  int ngb_treefind_ghost_search(tessellation *T, MyDouble searchcenter[3], MyDouble refpos[3], MyFloat hsml, MyFloat maxdist,
+                                int target, int origin, int mode, int numnodes, int *firstnode);
+  void voronoi_pick_up_additional_DP_points(tessellation *T);
+  void voronoi_ghost_search_export(int task, int nodeindex, int target);
+
+  /* mesh/voronoi/voronoi_check.c */
+  void check_for_min_distance(tessellation *T);
+  void check_links(tessellation *T);
+  void check_orientations(tessellation *T);
+#ifdef TWODIMS
+  void check_triangles(tessellation *T, int npoints);
+#else
+  void check_tetras(tessellation *T, int npoints);
+#endif
 #endif
 
   /* mesh/voronoi/voronoi_dynamic_update.c */
   int voronoi_get_connected_particles(tessellation *T);
+  void voronoi_init_connectivity(tessellation *T);
   void voronoi_update_connectivity(tessellation *T);
+  void voronoi_remove_connection(int i);
+  void voronoi_free_connectivity(void);
+  void peano_hilbert_order_DP(void);
 
   /* mesh/voronoi/voronoi_exchange.c */
   void mesh_setup_exchange(void);
@@ -301,11 +395,28 @@ class voronoi : public sph
   void init_gradients(void);
   void gradient_init(MyFloat *addr, MyFloat *addr_exch, MySingle *addr_grad, int type);
   void calculate_gradients(void);
+#ifndef ONEDIMS
+  void limit_gradients(void);
+  void limit_vel_gradient(double *d, MySingle *grad_vx, MySingle *grad_vy, MySingle *grad_vz, double csnd);
+  void limit_gradient(double *d, double phi, double min_phi, double max_phi, MySingle *dphi);
+  double boundaryX(double dx);
+  double boundaryY(double dy);
+  double boundaryZ(double dz);
+#if defined(OUTPUT_DIVVEL)
+  void compute_divergences(void);
+#endif
+#endif
 #ifdef ONEDIMS
   double getValue(int i, int k);
 #ifdef OUTPUT_DIVVEL
   void compute_divvel(void);
 #endif
+#endif
+
+#ifdef TREE_BASED_TIMESTEPS
+  /* time_integration/timestep_treebased.c (GADGET-4: mesh/timestep_treebased.cc) */
+  void tree_based_timesteps(void);
+  void tree_based_timesteps_setsoundspeeds(void);
 #endif
 
   /* mesh/set_vertex_velocities.c */

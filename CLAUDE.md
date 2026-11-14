@@ -63,7 +63,7 @@ examples, `DIR` may be any directory that holds a `Config.sh` (the build goes to
 | `arepo-351aa81/arepo/run/examples/<test>/` | AREPO reference run of each example (snapshots, logs) |
 | `arepo-351aa81/results.json` | pass/fail and timings of the AREPO reference runs |
 | `run_arepo_examples.py` | driver: `create.py` → `make` → run → `check.py` for AREPO; `--check-only` re-checks |
-| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; `shocktube_double_1d`: M3 replacement test) |
+| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; `shocktube_double_1d`: M3 replacement test; `sedov_3d`: M5 replacement test) |
 | `gadget4-runs/<test>/` | GADGET-4 runs of the tests (`run_gadget4_examples.py`), with `results.json` |
 | `music-src/` | MUSIC and the zoom ICs made with it by the user (the AI may not compile or run MUSIC) |
 | `gadget4-example-ics/` | IC package of the GADGET-4 examples |
@@ -83,8 +83,10 @@ GADGET-4 mesh tests (same logic, AREPO's checkers; run directories and `results.
 Settings come from `examples/<test>/` if present, else AREPO's are translated with `tools/arepo_to_gadget4.py`:
 
     python3 ~/mm-reference/run_gadget4_examples.py [--no-plots] [--ncells N] [--tag T --config-add OPT ...] [test ...]
+    python3 ~/mm-reference/run_gadget4_examples.py --ic-from <AREPO run dir> <test>   # on AREPO's ICs (yee_2d, gresho_2d: create.py is random)
     python3 ~/mm-reference/run_variant_both.py <test> <tag> OPT [OPT ...]    # extra options in both codes, then compared
     python3 ~/mm-reference/compare_runs_l1.py <run dir A> <run dir B>         # L1 difference, snapshot by snapshot
+    python3 ~/mm-reference/galilean_test.py <test> <vx> <vy> <vz> [--arepo]   # boosted against unboosted run
 
 Side-by-side comparisons need identical output times: GADGET-4 rounds output times to multiples of the largest
 power-of-two step <= MaxSizeTimestep (the translator warns). GADGET-4 returns 0 after a parameter-file error, so
@@ -101,3 +103,11 @@ SPH regression (must stay bitwise identical with the mesh switch off):
 Limits: at most 30 minutes per test (`cosmo_box_star_formation_3d`: 1 hour, granted by the user). The machine has 12 cores of three speeds (14 hardware threads);
 use at most 8 MPI ranks for timing-critical runs (12 ranks were slower than 8 for the cosmological box).
 AREPO's 1D mesh code runs on one MPI rank only.
+
+Things that cost time before:
+- Flows amplify round-off: `sedov_3d` differs by 3e-8 at the end between rank counts in AREPO itself. Compare early
+  snapshots, or AREPO against AREPO, before suspecting a bug.
+- AREPO's tree-based timestep walk can miss the limiting cell (design document, section 9); GADGET-4's is exact.
+- Mesh arrays are movable `Mem` blocks: no fixed block may be allocated while one of them has to grow
+  (`generic_comm` allocates fixed blocks).
+- `mpiexec` logs start with lines of `btl_tcp` warnings; use `grep -a` on logs.

@@ -39,3 +39,9 @@ make -j 8 DIR=examples/G2-lcdm-gas
 # double shock tube; see the README.md in each directory.
 make -j 8 DIR=examples/wave_1d
 make -j 8 DIR=examples/shocktube_double_1d
+
+# Moving-mesh hydrodynamics in 2D and 3D: AREPO's Yee and Gresho vortices, and a point explosion in a periodic box;
+# see the README.md in each directory.
+make -j 8 DIR=examples/yee_2d
+make -j 8 DIR=examples/gresho_2d
+make -j 8 DIR=examples/sedov_3d

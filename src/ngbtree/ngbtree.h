@@ -55,6 +55,14 @@ struct ngbnode : public basenode
   MyNgbTreeFloat MaxDtHsml;
   MyNgbTreeFloat MaxCsnd;
 
+#ifdef VORONOI
+  /* bounds of the fluid velocities of the cells in the node, for the tree-based timestep criterion (AREPO: vmin, vmax
+   * of ExtNgb_Nodes). The members vmin and vmax hold the bounds of the velocities of the mesh-generating points, with
+   * which the node is drifted (AREPO: vertex_vmin, vertex_vmax). */
+  MyNgbTreeFloat fluid_vmin[3];
+  MyNgbTreeFloat fluid_vmax[3];
+#endif
+
   std::atomic<integertime> Ti_Current;
 
   void drift_node(integertime time1, simparticles *Sp)

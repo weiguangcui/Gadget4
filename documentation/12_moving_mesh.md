@@ -13,13 +13,15 @@ mapping of AREPO's files and variables to GADGET-4, and all
 intentional deviations from AREPO are described in
 `documentation/moving_mesh_design.md`.
 
-**Status (milestone M3).** The finite-volume solver (exact and HLLC
-Riemann solvers, slope-limited linear reconstruction, the two flux
+**Status (milestones M4 and M5).** The finite-volume solver (exact and
+HLLC Riemann solvers, slope-limited linear reconstruction, the two flux
 half-steps per step of Pakmor et al. 2016, motion and regularization
-of the mesh) and the one-dimensional mesh are ported and tested
-against AREPO. The 2D/3D mesh, the coupling to gravity, comoving
-integration and refinement follow in the next milestones; until then
-a run with gas stops at start-up if it needs one of them.
+of the mesh), the construction of the mesh in 1D, 2D and 3D on any
+number of MPI ranks, local timesteps and the tree-based timestep
+criterion are ported and tested against AREPO. The coupling to
+gravity, comoving integration and refinement follow in the next
+milestones; until then a run with gas stops at start-up if it needs
+one of them.
 
 
 Usage                                                      {#mm_usage}
@@ -34,8 +36,11 @@ read as for SPH (`InternalEnergy` holds the specific thermal energy).
 Snapshots contain the same fields as AREPO's, with AREPO's dataset
 names (`CenterOfMass`, `Volume`, `PressureGradient`, ...).
 
-At present, gas can be simulated in 1D (`ONEDIMS`), on one MPI rank
-and with `FORCE_EQUAL_TIMESTEPS`, as in AREPO's 1D examples.
+At present, pure hydrodynamics in a periodic box can be simulated: in
+3D, in 2D (`TWODIMS`) and in 1D (`ONEDIMS`; on one MPI rank and with
+`FORCE_EQUAL_TIMESTEPS`, as in AREPO's 1D examples). Cells may have
+individual timesteps; `TREE_BASED_TIMESTEPS` adds AREPO's non-local
+timestep criterion, which all of AREPO's 2D and 3D examples use.
 
 AREPO's settings can be translated with
 
@@ -51,11 +56,14 @@ rounds a requested output time to the nearest multiple of the largest
 power-of-two step not larger than `MaxSizeTimestep`, while AREPO
 writes at the first synchronization point after it.
 
-Two examples are included, `examples/wave_1d` (AREPO's sound-wave
-test) and `examples/shocktube_double_1d` (a periodic double shock tube
+Five examples are included: `examples/wave_1d` (AREPO's sound-wave
+test), `examples/shocktube_double_1d` (a periodic double shock tube
 that replaces AREPO's `shocktube_1d`, whose inflow/outflow boundaries
-are not ported). Their `README.md` files explain how to run and check
-them with AREPO's `create.py` and `check.py`.
+are not ported), `examples/yee_2d` and `examples/gresho_2d` (AREPO's
+two vortex tests) and `examples/sedov_3d` (a point explosion in a
+periodic box, which replaces AREPO's `noh_3d` for the same reason).
+Their `README.md` files explain how to run and check them with
+AREPO's `create.py` and `check.py`.
 
 
 Tests                                                      {#mm_tests}
@@ -82,20 +90,47 @@ are conserved to round-off:
 ![double shock tube](../../documentation/img/moving_mesh_shocktube_double_1d.png)
 
 With `RIEMANN_HLLC` and with `VORONOI_STATIC_MESH` the two codes also
-agree to round-off (the static mesh in `wave_1d` bit for bit). A run
-interrupted and resumed from restart files gives bitwise identical
-snapshots. With the switch off, the SPH code gives bitwise identical
-results to the unmodified code.
+agree to round-off (the static mesh in `wave_1d` bit for bit).
+
+**Vortices in 2D (`yee_2d`, `gresho_2d`) and point explosion in 3D
+(`sedov_3d`).** The two vortex tests pass AREPO's checkers with the
+errors of AREPO's reference runs. On identical initial conditions the
+final snapshots of the two codes differ by 8e-13 (`yee_2d`) and 5e-12
+(`gresho_2d`) in the L1 norm, with local timesteps and on 4 MPI ranks.
+In `sedov_3d` the cell volumes of the initial mesh agree with AREPO's
+to 3e-14 and add up to the box volume to 2e-14; at the final time the
+codes differ by 3e-8, which is the level at which AREPO differs from
+itself when it runs on 4 instead of 8 ranks (round-off, amplified by
+the flow). Mass, momentum and energy are conserved to round-off.
+
+![2D and 3D tests](../../documentation/img/moving_mesh_2d3d_tests.png)
+
+The results do not depend on the number of MPI ranks beyond round-off
+(1, 4 and 8 ranks). A run with boosted initial conditions reproduces
+the unboosted one to 3e-7 (`yee_2d`, boost of about the sound speed);
+AREPO gives the same number. A run interrupted and resumed from
+restart files gives bitwise identical snapshots. With the switch off,
+the SPH code gives bitwise identical results to the unmodified code.
+
+Two differences to AREPO were found with these tests and are
+described in `documentation/moving_mesh_design.md`: the tree walk of
+`TREE_BASED_TIMESTEPS` is exact here, whereas AREPO's can skip the
+cell that sets the timestep (its result then depends on the number of
+MPI ranks, by up to 1e-3 in `sedov_3d` with a static mesh); and
+`sedov_3d` with `RIEMANN_HLLC` stops with a negative pressure in both
+codes.
 
 
 Limitations                                                {#mm_limits}
 ===========
 
-- 1D only, on one MPI rank, with `FORCE_EQUAL_TIMESTEPS` (milestone M3).
-  The 2D/3D mesh comes with M4.
+- The 1D mesh runs on one MPI rank and needs `FORCE_EQUAL_TIMESTEPS`,
+  as in AREPO.
 - No gravity, no comoving integration, no refinement and no cooling or
   star formation for gas cells yet.
 - Not ported, by decision: reflective and inflow/outflow boundaries
   (AREPO's `REFLECTIVE_X/Y/Z`); mesh runs are always periodic.
-- `TREE_BASED_TIMESTEPS`, `JEANS_REFINEMENT`, `OUTPUT_SURFACE_AREA`,
-  `OUTPUT_MESH_FACE_ANGLE` and `ISOTHERM_EQS` are not available yet.
+- `JEANS_REFINEMENT` and `ISOTHERM_EQS` are not available yet.
+- The search for the neighbours of a cell across a periodic boundary
+  takes the nearest image; the box must therefore be at least a few
+  cells wide in every dimension.

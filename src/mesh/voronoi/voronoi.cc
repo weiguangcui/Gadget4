@@ -46,18 +46,15 @@
  *
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/mesh/voronoi/voronoi.c.
  * The functions are members of class voronoi (mesh/mesh.h), as are AREPO's global variables of this file.
- * State of the port (milestone M3): create_mesh(), voronoi_get_local_particles(), free_mesh(),
- * compute_max_delaunay_radius(), nearest_x/y/z(), get_cell_radius() and face_get_normals(). The geometry of
- * the 2D and 3D mesh (compute_voronoi_faces_and_volumes, apply_area_list, derefine_refine_compute_volumes)
- * follows in M4, the functions of the refinement in M7; dump_points() and distance_to_border() are left out.
+ * dump_points() and distance_to_border() are left out.
  * Changes:
  * - create_mesh() calls mesh_prepare() (mesh/mesh.cc) at its first call, which does what AREPO does once
  *   in begrun() and init(), and it keeps track of whether a mesh exists (MeshExists).
  * - The arrays Mesh_Send_count, Mesh_Send_offset, Mesh_Recv_count, Mesh_Recv_offset and Ngb_Marker are
  *   allocated in create_mesh() and freed in free_mesh(); AREPO keeps them for the whole run.
- * - The connectivity list (voronoi_dynamic_update.c) is not ported yet. create_mesh() therefore always
- *   starts from the active cells (voronoi_get_local_particles), and in 1D, where no routine reads the
- *   list, it is not built.
+ * - The connectivity list (voronoi_dynamic_update.c) is set up by create_mesh() if it does not exist, which is
+ *   the case at start-up, after a restart and after a domain decomposition (documentation/moving_mesh_design.md,
+ *   section 6.3). In 1D, where no routine reads the list, it is not built.
  * - Positions of mesh-generating points are converted from GADGET-4's integer coordinates.
  * - Left out: the branches of AREPO's CREATE_FULL_MESH, DOUBLE_STENCIL, OPTIMIZE_MEMORY_USAGE, VERBOSE and
  *   ADAPTIVE_HYDRO_SOFTENING options and of the reflective boundaries.
@@ -132,6 +129,13 @@ void voronoi::create_mesh(void)
 
   D->mpi_printf("VORONOI: create delaunay mesh\n");
 
+#ifndef ONEDIMS
+  /* GADGET-4: the connectivity list is set up anew at start-up, after a restart and after every domain decomposition
+   * (AREPO: once in init(); it repairs the list after a domain decomposition and stores it in the restart files) */
+  if(DC == NULL)
+    voronoi_init_connectivity(&Mesh);
+#endif
+
   /* GADGET-4: AREPO allocates these arrays once (allocate.c, ngbtree.c); here they live as long as the mesh. */
   Mesh_Send_count  = (int *)Mem.mymalloc_movable(&Mesh_Send_count, "Mesh_Send_count", sizeof(int) * D->NTask);
   Mesh_Send_offset = (int *)Mem.mymalloc_movable(&Mesh_Send_offset, "Mesh_Send_offset", sizeof(int) * D->NTask);
@@ -196,7 +200,6 @@ void voronoi::create_mesh(void)
 
       if(iter == 0)
         {
-          /* GADGET-4: the connectivity list is not ported yet (M4), hence Nvc is zero and the local particles are taken */
           MPI_Allreduce(&Nvc, &Largest_Nvc, 1, MPI_INT, MPI_MAX, D->Communicator);
 
           if(Largest_Nvc > 0)
@@ -521,6 +524,198 @@ int voronoi::compute_max_delaunay_radius(void)
 
   return count;
 }
+
+#ifndef ONEDIMS
+/*! \brief Computes interface areas volume of cells.
+ *
+ *  Loops over Delaunay tetrahedra to calculate interface area and volume
+ *  contributions to the individual cells. Calculates as well the center of
+ *  mass.
+ *
+ *  \return void
+ */
+void voronoi::compute_voronoi_faces_and_volumes(void)
+{
+  sph_particle_data *SphP = Tp->SphP;
+
+  int idx, i, bit, nr;
+
+  for(idx = 0; idx < Tp->TimeBinsHydro.NActiveParticles; idx++)
+    {
+      i = Tp->TimeBinsHydro.ActiveParticleList[idx];
+      if(i < 0)
+        continue;
+
+      SphP[i].Volume    = 0;
+      SphP[i].Center[0] = 0;
+      SphP[i].Center[1] = 0;
+      SphP[i].Center[2] = 0;
+#if defined(REFINEMENT_SPLIT_CELLS)
+      SphP[i].MinimumEdgeDistance = MAX_FLOAT_NUMBER;
+#endif /* #if defined(REFINEMENT_SPLIT_CELLS) */
+    }
+
+  Edge_visited = (unsigned char *)Mem.mymalloc_movable(&Edge_visited, "Edge_visited", Mesh.Ndt * sizeof(unsigned char));
+
+  for(i = 0; i < Mesh.Ndt; i++)
+    Edge_visited[i] = 0;
+
+  MaxNarea = Mesh.Indi.AllocFacNflux;
+  Narea    = 0;
+  AreaList = (struct area_list_data *)Mem.mymalloc_movable(&AreaList, "AreaList", MaxNarea * sizeof(struct area_list_data));
+
+  for(i = 0; i < Mesh.Ndt; i++)
+    {
+      if(Mesh.DT[i].t[0] < 0) /* deleted ? */
+        continue;
+
+      bit = 1;
+      nr  = 0;
+
+      while(Edge_visited[i] != EDGE_ALL)
+        {
+          if((Edge_visited[i] & bit) == 0)
+            process_edge_faces_and_volumes(&Mesh, i, nr);
+
+          bit <<= 1;
+          nr++;
+        }
+    }
+
+  for(idx = 0; idx < Tp->TimeBinsHydro.NActiveParticles; idx++)
+    {
+      i = Tp->TimeBinsHydro.ActiveParticleList[idx];
+      if(i < 0)
+        continue;
+
+      if(SphP[i].Volume)
+        {
+          SphP[i].Center[0] /= SphP[i].Volume;
+          SphP[i].Center[1] /= SphP[i].Volume;
+          SphP[i].Center[2] /= SphP[i].Volume;
+        }
+    }
+
+  apply_area_list();
+  Mem.myfree(AreaList);
+
+  Mem.myfree(Edge_visited);
+}
+
+/*! \brief Sorts all interface areas and adds them to respective mesh
+ *         generating points (ActiveArea).
+ *
+ *  \return void
+ */
+void voronoi::apply_area_list(void)
+{
+  sph_particle_data *SphP = Tp->SphP;
+
+  int i, j, p, nimport, ngrp, recvTask;
+
+  /* now exchange the area-list and apply where needed */
+
+  mycxxsort(AreaList, AreaList + Narea, [](const area_list_data &a, const area_list_data &b) { return a.task < b.task; });
+
+  /* GADGET-4: AREPO uses its global communication tables here */
+  int *Send_count  = (int *)Mem.mymalloc("Send_count", sizeof(int) * D->NTask);
+  int *Send_offset = (int *)Mem.mymalloc("Send_offset", sizeof(int) * D->NTask);
+  int *Recv_count  = (int *)Mem.mymalloc("Recv_count", sizeof(int) * D->NTask);
+  int *Recv_offset = (int *)Mem.mymalloc("Recv_offset", sizeof(int) * D->NTask);
+
+  for(j = 0; j < D->NTask; j++)
+    Send_count[j] = 0;
+
+  for(i = 0; i < Narea; i++)
+    Send_count[AreaList[i].task]++;
+
+  myMPI_Alltoall(Send_count, 1, MPI_INT, Recv_count, 1, MPI_INT, D->Communicator);
+
+  for(j = 0, nimport = 0, Recv_offset[0] = 0, Send_offset[0] = 0; j < D->NTask; j++)
+    {
+      nimport += Recv_count[j];
+
+      if(j > 0)
+        {
+          Send_offset[j] = Send_offset[j - 1] + Send_count[j - 1];
+          Recv_offset[j] = Recv_offset[j - 1] + Recv_count[j - 1];
+        }
+    }
+
+  struct area_list_data *AreaListGet = (struct area_list_data *)Mem.mymalloc("AreaListGet", nimport * sizeof(struct area_list_data));
+
+  /* exchange particle data */
+  for(ngrp = 1; ngrp < (1 << D->PTask); ngrp++)
+    {
+      recvTask = D->ThisTask ^ ngrp;
+
+      if(recvTask < D->NTask)
+        {
+          if(Send_count[recvTask] > 0 || Recv_count[recvTask] > 0)
+            {
+              /* get the particles */
+              myMPI_Sendrecv(&AreaList[Send_offset[recvTask]], Send_count[recvTask] * sizeof(struct area_list_data), MPI_BYTE,
+                             recvTask, TAG_DENS_A, &AreaListGet[Recv_offset[recvTask]],
+                             Recv_count[recvTask] * sizeof(struct area_list_data), MPI_BYTE, recvTask, TAG_DENS_A, D->Communicator,
+                             MPI_STATUS_IGNORE);
+            }
+        }
+    }
+
+  /* apply the area */
+  for(i = 0; i < nimport; i++)
+    {
+      p = AreaListGet[i].index;
+      SphP[p].ActiveArea += AreaListGet[i].darea;
+    }
+
+  Mem.myfree(AreaListGet);
+  Mem.myfree(Recv_offset);
+  Mem.myfree(Recv_count);
+  Mem.myfree(Send_offset);
+  Mem.myfree(Send_count);
+}
+
+/*! \brief Calculates volumes of all cells that are created in refinement.
+ *
+ *  \param[out] vol Volumes of cells.
+ *
+ *  \return void
+ */
+void voronoi::derefine_refine_compute_volumes(double *vol)
+{
+  int i, bit, nr;
+
+  for(i = 0; i < DeRefMesh.Ndp; i++)
+    vol[i] = 0;
+
+  Edge_visited = (unsigned char *)Mem.mymalloc_movable(&Edge_visited, "Edge_visited", DeRefMesh.Ndt * sizeof(unsigned char));
+
+  for(i = 0; i < DeRefMesh.Ndt; i++)
+    Edge_visited[i] = 0;
+
+  for(i = 0; i < DeRefMesh.Ndt; i++)
+    {
+      if(DeRefMesh.DT[i].t[0] < 0) /* deleted ? */
+        continue;
+
+      bit = 1;
+      nr  = 0;
+
+      while(Edge_visited[i] != EDGE_ALL)
+        {
+          if((Edge_visited[i] & bit) == 0)
+            derefine_refine_process_edge(&DeRefMesh, vol, i, nr);
+
+          bit <<= 1;
+          nr++;
+        }
+    }
+
+  Mem.myfree(Edge_visited);
+}
+
+#endif /* #ifndef ONEDIMS */
 
 /*! \brief Nearest distance in x direction, accounting for periodicity.
  *

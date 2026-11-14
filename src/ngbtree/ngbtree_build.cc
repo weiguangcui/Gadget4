@@ -51,6 +51,10 @@ void ngbtree::exchange_topleafdata(void)
     MySignedIntPosType center_offset_max[3];
     MyNgbTreeFloat vmin[3];
     MyNgbTreeFloat vmax[3];
+#ifdef VORONOI
+    MyNgbTreeFloat fluid_vmin[3];
+    MyNgbTreeFloat fluid_vmax[3];
+#endif
     MyNgbTreeFloat MaxCsnd;
     MyNgbTreeFloat MaxHsml;
     MyNgbTreeFloat MaxDtHsml;
@@ -108,6 +112,10 @@ void ngbtree::exchange_topleafdata(void)
               locp->center_offset_max[k] = nop->center_offset_max[k];
               locp->vmin[k]              = nop->vmin[k];
               locp->vmax[k]              = nop->vmax[k];
+#ifdef VORONOI
+              locp->fluid_vmin[k] = nop->fluid_vmin[k];
+              locp->fluid_vmax[k] = nop->fluid_vmax[k];
+#endif
             }
 
           idx++;
@@ -143,6 +151,10 @@ void ngbtree::exchange_topleafdata(void)
               nop->center_offset_max[k] = globp->center_offset_max[k];
               nop->vmin[k]              = globp->vmin[k];
               nop->vmax[k]              = globp->vmax[k];
+#ifdef VORONOI
+              nop->fluid_vmin[k] = globp->fluid_vmin[k];
+              nop->fluid_vmax[k] = globp->fluid_vmax[k];
+#endif
             }
 
           nop->Ti_Current = All.Ti_Current;
@@ -225,6 +237,16 @@ void ngbtree::check_bounds(void)
 
           errflag = 0;
 
+#ifdef VORONOI /* mesh-generating points move with the vertex velocity (AREPO: vertex_vmin, vertex_vmax of the tree nodes) */
+          for(int k = 0; k < 3; k++)
+            {
+              if(nop->vmin[k] > Tp->SphP[i].VelVertex[k])
+                errflag = 1;
+
+              if(nop->vmax[k] < Tp->SphP[i].VelVertex[k])
+                errflag = 1;
+            }
+#else
           for(int k = 0; k < 3; k++)
             {
               if(nop->vmin[k] > Tp->P[i].Vel[k])
@@ -233,6 +255,7 @@ void ngbtree::check_bounds(void)
               if(nop->vmax[k] < Tp->P[i].Vel[k])
                 errflag = 1;
             }
+#endif
 
           if(errflag)
             {
@@ -274,6 +297,9 @@ void ngbtree::update_node_recursive(int no, int sib, int mode)
   MySignedIntPosType center_offset_min[3];
   MySignedIntPosType center_offset_max[3];
   MyNgbTreeFloat vmin[3], vmax[3];
+#ifdef VORONOI
+  MyNgbTreeFloat fluid_vmin[3], fluid_vmax[3];
+#endif
 
   unsigned char not_empty = 0;
 
@@ -286,6 +312,10 @@ void ngbtree::update_node_recursive(int no, int sib, int mode)
 
       vmin[k] = MAX_FLOAT_NUMBER;
       vmax[k] = -MAX_FLOAT_NUMBER;
+#ifdef VORONOI
+      fluid_vmin[k] = MAX_FLOAT_NUMBER;
+      fluid_vmax[k] = -MAX_FLOAT_NUMBER;
+#endif
     }
 
   int p = nop->nextnode;
@@ -324,11 +354,25 @@ void ngbtree::update_node_recursive(int no, int sib, int mode)
                   if(offset[k] > center_offset_max[k])
                     center_offset_max[k] = offset[k];
 
+#ifdef VORONOI /* mesh-generating points move with the vertex velocity (AREPO: vertex_vmin, vertex_vmax of the tree nodes) */
+                  if(vmin[k] > Tp->SphP[p].VelVertex[k])
+                    vmin[k] = Tp->SphP[p].VelVertex[k];
+
+                  if(vmax[k] < Tp->SphP[p].VelVertex[k])
+                    vmax[k] = Tp->SphP[p].VelVertex[k];
+
+                  if(fluid_vmin[k] > Tp->P[p].Vel[k])
+                    fluid_vmin[k] = Tp->P[p].Vel[k];
+
+                  if(fluid_vmax[k] < Tp->P[p].Vel[k])
+                    fluid_vmax[k] = Tp->P[p].Vel[k];
+#else
                   if(vmin[k] > Tp->P[p].Vel[k])
                     vmin[k] = Tp->P[p].Vel[k];
 
                   if(vmax[k] < Tp->P[p].Vel[k])
                     vmax[k] = Tp->P[p].Vel[k];
+#endif
                 }
 
               not_empty = 1;
@@ -366,6 +410,13 @@ void ngbtree::update_node_recursive(int no, int sib, int mode)
 
                   if(vmax[k] < noptr->vmax[k])
                     vmax[k] = noptr->vmax[k];
+#ifdef VORONOI
+                  if(fluid_vmin[k] > noptr->fluid_vmin[k])
+                    fluid_vmin[k] = noptr->fluid_vmin[k];
+
+                  if(fluid_vmax[k] < noptr->fluid_vmax[k])
+                    fluid_vmax[k] = noptr->fluid_vmax[k];
+#endif
                 }
 
               not_empty |= noptr->not_empty;
@@ -402,6 +453,10 @@ void ngbtree::update_node_recursive(int no, int sib, int mode)
       nop->center_offset_max[k] = center_offset_max[k];
       nop->vmin[k]              = vmin[k];
       nop->vmax[k]              = vmax[k];
+#ifdef VORONOI
+      nop->fluid_vmin[k] = fluid_vmin[k];
+      nop->fluid_vmax[k] = fluid_vmax[k];
+#endif
     }
 
   nop->Ti_Current = All.Ti_Current;
@@ -420,6 +475,42 @@ void ngbtree::update_vbounds(int i, int *nchanged, int *nodelist, char *flag_cha
 
       int has_changed = 0;
 
+#ifdef VORONOI /* mesh-generating points move with the vertex velocity (AREPO: vertex_vmin, vertex_vmax of the tree nodes) */
+      for(int j = 0; j < 3; j++)
+        {
+          if(nop->vmin[j] > Tp->SphP[i].VelVertex[j])
+            {
+              nop->vmin[j] = Tp->SphP[i].VelVertex[j];
+              has_changed  = 1;
+            }
+
+          if(nop->vmax[j] < Tp->SphP[i].VelVertex[j])
+            {
+              nop->vmax[j] = Tp->SphP[i].VelVertex[j];
+              has_changed  = 1;
+            }
+
+          if(nop->fluid_vmin[j] > Tp->P[i].Vel[j])
+            {
+              nop->fluid_vmin[j] = Tp->P[i].Vel[j];
+              has_changed        = 1;
+            }
+
+          if(nop->fluid_vmax[j] < Tp->P[i].Vel[j])
+            {
+              nop->fluid_vmax[j] = Tp->P[i].Vel[j];
+              has_changed        = 1;
+            }
+        }
+
+      /* the largest sound speed in the node is kept up to date as well: the tree-based timestep criterion of the cells
+       * relies on it, and the tree lives for many steps (AREPO sets it only when it constructs the tree) */
+      if(nop->MaxCsnd < Tp->SphP[i].Csnd)
+        {
+          nop->MaxCsnd = Tp->SphP[i].Csnd;
+          has_changed  = 1;
+        }
+#else
       for(int j = 0; j < 3; j++)
         {
           if(nop->vmin[j] > Tp->P[i].Vel[j])
@@ -434,6 +525,7 @@ void ngbtree::update_vbounds(int i, int *nchanged, int *nodelist, char *flag_cha
               has_changed  = 1;
             }
         }
+#endif
 
       if(has_changed == 0)
         break;
@@ -465,6 +557,11 @@ void ngbtree::finish_vounds_update(int nchanged, int *nodelist)
   {
     MyNgbTreeFloat vmin[3];
     MyNgbTreeFloat vmax[3];
+#ifdef VORONOI
+    MyNgbTreeFloat fluid_vmin[3];
+    MyNgbTreeFloat fluid_vmax[3];
+    MyNgbTreeFloat MaxCsnd;
+#endif
   };
   leafnode_data *glob_leaf_node_data, *loc_leaf_node_data;
 
@@ -493,7 +590,14 @@ void ngbtree::finish_vounds_update(int nchanged, int *nodelist)
         {
           loc_leaf_node_data[i].vmin[j] = get_nodep(nodelist[i])->vmin[j];
           loc_leaf_node_data[i].vmax[j] = get_nodep(nodelist[i])->vmax[j];
+#ifdef VORONOI
+          loc_leaf_node_data[i].fluid_vmin[j] = get_nodep(nodelist[i])->fluid_vmin[j];
+          loc_leaf_node_data[i].fluid_vmax[j] = get_nodep(nodelist[i])->fluid_vmax[j];
+#endif
         }
+#ifdef VORONOI
+      loc_leaf_node_data[i].MaxCsnd = get_nodep(nodelist[i])->MaxCsnd;
+#endif
     }
 
   for(task = 0, tot_nchanged = 0; task < D->NTask; task++)
@@ -521,7 +625,14 @@ void ngbtree::finish_vounds_update(int nchanged, int *nodelist)
             {
               nop->vmin[j] = glob_leaf_node_data[i].vmin[j];
               nop->vmax[j] = glob_leaf_node_data[i].vmax[j];
+#ifdef VORONOI
+              nop->fluid_vmin[j] = glob_leaf_node_data[i].fluid_vmin[j];
+              nop->fluid_vmax[j] = glob_leaf_node_data[i].fluid_vmax[j];
+#endif
             }
+#ifdef VORONOI
+          nop->MaxCsnd = glob_leaf_node_data[i].MaxCsnd;
+#endif
 
           no = nop->father;
 
@@ -547,7 +658,27 @@ void ngbtree::finish_vounds_update(int nchanged, int *nodelist)
                       nop->vmax[j] = glob_leaf_node_data[i].vmax[j];
                       flag_changed = 1;
                     }
+#ifdef VORONOI
+                  if(nop->fluid_vmin[j] > glob_leaf_node_data[i].fluid_vmin[j])
+                    {
+                      nop->fluid_vmin[j] = glob_leaf_node_data[i].fluid_vmin[j];
+                      flag_changed       = 1;
+                    }
+
+                  if(nop->fluid_vmax[j] < glob_leaf_node_data[i].fluid_vmax[j])
+                    {
+                      nop->fluid_vmax[j] = glob_leaf_node_data[i].fluid_vmax[j];
+                      flag_changed       = 1;
+                    }
+#endif
                 }
+#ifdef VORONOI
+              if(nop->MaxCsnd < glob_leaf_node_data[i].MaxCsnd)
+                {
+                  nop->MaxCsnd = glob_leaf_node_data[i].MaxCsnd;
+                  flag_changed = 1;
+                }
+#endif
 
               if(flag_changed == 0)
                 break;

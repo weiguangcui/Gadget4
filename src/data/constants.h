@@ -370,7 +370,7 @@
 #endif
 
 /* moving-mesh options whose code is not ported yet; an option is taken off this list by the milestone that ports it */
-#if defined(TREE_BASED_TIMESTEPS) || defined(JEANS_REFINEMENT) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE)
+#if defined(JEANS_REFINEMENT)
 #error "One of the selected moving-mesh options is not available yet"
 #endif
 

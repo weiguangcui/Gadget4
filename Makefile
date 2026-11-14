@@ -398,9 +398,12 @@ ifeq (VORONOI,$(findstring VORONOI,$(CONFIGVARS)))
 OBJS    := $(filter-out sph/density.o sph/hydra.o sph/init_entropy.o sph/artificial_viscosity.o \
                         time_integration/timestep_treebased.o, $(OBJS))
 SUBDIRS += mesh mesh/voronoi hydro
-OBJS    += mesh/mesh.o mesh/set_vertex_velocities.o \
+OBJS    += mesh/mesh.o mesh/set_vertex_velocities.o mesh/timestep_treebased.o \
            mesh/voronoi/voronoi.o mesh/voronoi/voronoi_exchange.o \
            mesh/voronoi/voronoi_1d.o mesh/voronoi/voronoi_gradients_onedims.o \
+           mesh/voronoi/voronoi_2d.o mesh/voronoi/voronoi_3d.o mesh/voronoi/mpz_extension.o \
+           mesh/voronoi/voronoi_ghost_search.o mesh/voronoi/voronoi_dynamic_update.o \
+           mesh/voronoi/voronoi_check.o mesh/voronoi/voronoi_gradients_lsf.o \
            hydro/finite_volume_solver.o hydro/gradients.o hydro/riemann.o hydro/riemann_hllc.o \
            hydro/update_primitive_variables.o
 INCL    += data/cell_data.h mesh/mesh.h mesh/voronoi/voronoi.h

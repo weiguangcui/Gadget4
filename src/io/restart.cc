@@ -542,6 +542,34 @@ void restart::contents_restart_file(int modus)
         }
     }
 
+#if defined(VORONOI) && !defined(ONEDIMS)
+  /* The list of the neighbours of the cells is stored, as in AREPO (src/io/restart.c), so that the first mesh after
+   * the restart is constructed from the same points in the same order as in an uninterrupted run. The mesh itself is
+   * not stored. */
+  if(Sim->Sp.TotNumGas > 0)
+    {
+      int have_connectivity = (Sim->NgbTree.DC != NULL);
+      in(&have_connectivity, modus);
+
+      if(have_connectivity)
+        {
+          if(modus == MODUS_READ)
+            Sim->NgbTree.mesh_prepare(); /* sets what is not stored, before the stored allocation factors are read */
+
+          byten(&Sim->NgbTree.Mesh.Indi, sizeof(mesh_alloc_facs), modus);
+          in(&Sim->NgbTree.Nvc, modus);
+          in(&Sim->NgbTree.MaxNvc, modus);
+          in(&Sim->NgbTree.FirstUnusedConnection, modus);
+
+          if(modus == MODUS_READ)
+            Sim->NgbTree.DC =
+                (connection *)Mem.mymalloc_movable(&Sim->NgbTree.DC, "DC", Sim->NgbTree.MaxNvc * sizeof(connection));
+
+          byten(Sim->NgbTree.DC, Sim->NgbTree.MaxNvc * sizeof(connection), modus);
+        }
+    }
+#endif
+
   byten(Sim->Domain.TopNodes, Sim->Domain.NTopnodes * Sim->Domain.domain_sizeof_topnode_data(), modus);
   byten(Sim->Domain.TaskOfLeaf, Sim->Domain.NTopleaves * sizeof(int), modus);
   byten(Sim->Domain.ListOfTopleaves, Sim->Domain.NTopleaves * sizeof(int), modus);

@@ -3,8 +3,9 @@ Moving-mesh hydrodynamics in GADGET-4: design
 
 Status: **reviewed by the user on 2026-11-10 (milestone M1)**; decisions are listed in section 17.
 The skeleton of milestone M2 exists (section 19): the switch, the cell structure, the solver class,
-the options and parameters. Milestone M3 (section 20) ported the finite-volume solver and the 1D mesh;
-the 2D/3D mesh construction is not ported yet.
+the options and parameters. Milestone M3 (section 20) ported the finite-volume solver and the 1D mesh,
+milestones M4 and M5 (section 21) the 2D/3D mesh and its hydrodynamics with local timesteps. Gravity,
+comoving integration and refinement for cells are not ported yet.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -64,7 +65,10 @@ This answers the "only implement if different" items of decision D2:
   1037 lines, always on). Gradients, refinement and the first pass of `create_mesh` use it, and
   `domain/domain_DC_update.c` (699 lines) repairs it after particles change task. See section 6.3.
 - **`utils/predicates.c` (4292 lines)** and `utils/mpz_extension.c` belong to the port as well. The
-  total to port is about 26k lines, not 22k.
+  total to port is about 26k lines, not 22k. **Correction (M4):** `predicates.c` (Shewchuk's adaptive
+  predicates) is compiled by AREPO but none of its functions is called; the mesh code has its own exact
+  predicates on GMP integers (`Orient3d_Exact`, `InSphere_Exact`, ... in `voronoi_3d.c` and
+  `voronoi_2d.c`). It is not ported; only `mpz_extension.c` is.
 - **AREPO's 1D and 2D codes are separate files** with their own gradient routine
   (`voronoi_gradients_onedims.c`), so 1D tests validate the solver and the loop, not the 3D mesh.
 - **The checkers' plots need LaTeX**, which is not installed. Pass/fail is therefore taken with
@@ -112,12 +116,13 @@ Further checks added in M2 (`data/constants.h`):
   after M2 it held `RIEMANN_HLLC`, `REGULARIZE_MESH_CM_DRIFT`, `TREE_BASED_TIMESTEPS`,
   `JEANS_REFINEMENT`, `READ_MASS_AS_DENSITY_IN_INPUT`, `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`,
   `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_CSND`;
-  after M3 it holds `TREE_BASED_TIMESTEPS`, `JEANS_REFINEMENT`, `OUTPUT_SURFACE_AREA` and
-  `OUTPUT_MESH_FACE_ANGLE`. Without this list such an option would be accepted and silently ignored.
+  after M3 it held `TREE_BASED_TIMESTEPS`, `JEANS_REFINEMENT`, `OUTPUT_SURFACE_AREA` and
+  `OUTPUT_MESH_FACE_ANGLE`; after M5 it holds `JEANS_REFINEMENT`. Without this list such an option would
+  be accepted and silently ignored.
 - Parts that exist in the build but not yet for gas stop the run instead: with gas in the initial
-  conditions, `mesh_init()` stops the run in 2D and 3D (mesh construction, M4), with `SELFGRAVITY` or
-  `EXTERNALGRAVITY` (coupling to gravity, M6) and with comoving integration (M8); the placeholder of the
-  refinement stops it at the first refinement step (M7).
+  conditions, `mesh_init()` stops the run with `SELFGRAVITY` or `EXTERNALGRAVITY` (coupling to gravity,
+  M6) and with comoving integration (M8); the placeholder of the refinement stops it at the first
+  refinement step (M7). (Until M4 it also stopped the run in 2D and 3D.)
 - Added in M3: `ONEDIMS` requires `FORCE_EQUAL_TIMESTEPS` (section 20); `ISOTHERM_EQS` and the stretched
   boxes (`LONG_X_BITS` etc.) are not available yet.
 - Temporary: `VORONOI` cannot be combined with `LIGHTCONE` (until M10), `FOF`/`SUBFIND` (M10),
@@ -145,11 +150,14 @@ commit.
 | `mesh/voronoi/voronoi.c`                     | `mesh/voronoi/voronoi.cc`                 | M3/M4     |
 | `mesh/voronoi/voronoi_exchange.c`            | `mesh/voronoi/voronoi_exchange.cc`        | M3/M4     |
 | `mesh/voronoi/voronoi_2d.c`, `voronoi_3d.c`  | `mesh/voronoi/voronoi_2d.cc`, `voronoi_3d.cc` | M4    |
-| `utils/predicates.c`, `utils/mpz_extension.c`| `mesh/voronoi/predicates.cc`, `mpz_extension.cc` | M4 |
+| `utils/mpz_extension.c`                      | `mesh/voronoi/mpz_extension.cc`           | M4        |
+| `utils/predicates.c`                         | not ported (unused by AREPO, section 2)   | -         |
+| `domain/peano.c`: `peano_hilbert_order_DP()` | in `mesh/voronoi/voronoi_dynamic_update.cc` | M4      |
+| `time_integration/timestep_treebased.c`      | `mesh/timestep_treebased.cc` (section 9)  | M5        |
 | `mesh/voronoi/voronoi_ghost_search.c`        | `mesh/voronoi/voronoi_ghost_search.cc`    | M4        |
 | `mesh/voronoi/voronoi_dynamic_update.c`      | `mesh/voronoi/voronoi_dynamic_update.cc`  | M4        |
 | `mesh/voronoi/voronoi_check.c`               | `mesh/voronoi/voronoi_check.cc`           | M4        |
-| `mesh/voronoi/voronoi_gradients_lsf.c`       | `mesh/voronoi/voronoi_gradients_lsf.cc`   | M5        |
+| `mesh/voronoi/voronoi_gradients_lsf.c`       | `mesh/voronoi/voronoi_gradients_lsf.cc`   | M4/M5     |
 | `time_integration/timestep.c` (hydro part)   | hooks in `time_integration/timestep.cc`   | M3/M5     |
 | `time_integration/do_gravity_hydro.c`        | hooks in `time_integration/kicks.cc`      | M6        |
 | `mesh/refinement.c`, `criterion_*.c`         | `mesh/refinement.cc`, `criterion_*.cc`    | M7        |
@@ -186,8 +194,8 @@ and `simulation.h` gets
 
 Under `VORONOI` the base class `sph` shrinks to the tree infrastructure and the tree-based timestep
 walk; all SPH physics is compiled out (section 3.1). (After M2 the class is empty under `VORONOI`:
-the timestep walk in `time_integration/timestep_treebased.cc` is not compiled either and returns
-with `TREE_BASED_TIMESTEPS` in M5.) Deriving from it keeps
+the SPH timestep walk in `time_integration/timestep_treebased.cc` is not compiled either; cells have
+their own walk, `mesh/timestep_treebased.cc`, section 9.) Deriving from it keeps
 `NgbTree.tree_based_timesteps()`, `treebuild`, `update_velocities` and every existing call site in
 `run.cc`, `init.cc`, `fof` and `subfind` unchanged. **DECISION 2:** keep the instance name `NgbTree`
 (smallest diff), or rename it for mesh builds?
@@ -316,24 +324,42 @@ per task, `MPI_Alltoall` the counts, then pairwise `MPI_Sendrecv`. GADGET-4's `m
 ----------------
 
 AREPO's `voronoi_ghost_search` is an export/import tree walk on the neighbour tree
-(`generic_comm_helpers2.h`). GADGET-4's `generic_comm<>` template is the same mechanism (see
-`fof/fof_nearest.cc`), so the search becomes a `generic_comm` subclass operating on `NgbTree`.
-Points found on other tasks are collected in `DP_Buffer` and returned by a separate pairwise
-exchange (`voronoi_pick_up_additional_DP_points`), as in AREPO.
+(`generic_comm_helpers2.h`): for every Delaunay tetrahedron that is not yet known to be final, it looks for
+the closest point inside the circumsphere that is not part of the mesh. Points found on other tasks are
+collected in `DP_Buffer` and returned by a separate pairwise exchange
+(`voronoi_pick_up_additional_DP_points`).
 
-Two things differ from AREPO and are the delicate part of M4:
+As implemented in M4 (`mesh/voronoi/voronoi_ghost_search.cc`):
 
-- **Tree geometry.** GADGET-4's tree nodes are described by integer centres and levels, and
-  `ngbnode` carries `center_offset_min/max` bounds. The node-opening test of
-  `ngb_treefind_ghost_search` is rewritten against these.
-- **Periodic images.** AREPO loops over shifted copies of the search centre and creates image
-  points at `Pos ± BoxSize`. GADGET-4's integer arithmetic returns the nearest periodic image
-  automatically. The port computes, for every hit, the image shift
-  `k = round((x_search − x_cell)/BoxSize) ∈ {−1,0,1}` per axis, sets `image_flags` from it exactly
-  as AREPO does, and places the point at `x_cell + k·BoxSize`. AREPO's bookkeeping that prevents
-  inserting the same image twice (`ListExports`, `image_bits`) is kept.
+- **The search is AREPO's** (`ngb_treefind_ghost_search`, the variant without `EXTENDED_GHOST_SEARCH`),
+  including the bookkeeping that prevents inserting the same image twice (`ListExports`, `image_bits`).
+- **Tree geometry.** The walk goes through GADGET-4's neighbour tree. The bounding box of a node is
+  computed from the integer node centre and `center_offset_min/max`, and tested as AREPO tests its
+  `range_min/range_max`. Top-level leaves of other tasks appear as pseudo particles or, if the task shares
+  the memory of this one, as links into its memory; in both cases the search is exported. A top-level leaf
+  without particles holds a pseudo particle also on its own task, so that an imported search may meet one
+  (AREPO stops in this case; here nothing is done).
+- **Periodic images.** AREPO's search (without `EXTENDED_GHOST_SEARCH`) already takes, for every candidate,
+  the periodic image nearest to the reference point of the tetrahedron and sets `image_flags` from it. This
+  code is kept; only the position comes from `intpos_to_pos(IntPos)`. The deviation announced in M1
+  (images from nearest-image arithmetic) therefore does not exist.
+- **Communication.** The plan was a `generic_comm` subclass. That is not possible: `generic_comm` holds
+  fixed memory blocks while it works, but the search must enlarge the movable blocks of the mesh (`DP`,
+  `ListExports`, `DP_Buffer`) that were allocated before, and `Mem` cannot grow a movable block in front
+  of a fixed one. `voronoi_ghost_search()` does the same steps with movable blocks of its own: local
+  search with a list of the nodes to be opened on other tasks, exchange of the requests, search on the
+  other tasks, return of the result flags, collection of the points. Imported requests are processed in
+  the order of the tasks they come from, so that `DP_Buffer` is ordered by task.
 - **Reflective boundaries** are not ported (section 11), so the ghost search needs only periodic
   images.
+- **Limit.** Taking the nearest image means that a cell cannot be the neighbour of two images of the same
+  cell: the box must be a few cells wide in every dimension. AREPO's default search has the same limit
+  (its `EXTENDED_GHOST_SEARCH` removes it and is not ported).
+
+**Start-up.** The first search radius of a cell (`SphP.MaxDelaunayRadius`) is the radius expected to hold
+`DesNumNgb` cells, from a tree of the cells (`sim::setup_smoothinglengths()` under `VORONOI`). AREPO then
+makes the neighbour number exact with a density loop; this is left out, because the radius only determines
+how many search iterations the first mesh needs.
 
 6.3 Connectivity across domain decompositions
 ---------------------------------------------
@@ -354,6 +380,25 @@ alone and finds all neighbours by ghost search. This is exactly AREPO's own path
   where most cells are active anyway.
 - Between domain decompositions, particle indices are stable in GADGET-4, so the list stays valid.
 - If M12 shows this to be expensive, `domain_DC_update.c` is ported then.
+
+As implemented in M4 (`mesh/voronoi/voronoi_dynamic_update.cc`):
+
+- `voronoi_free_connectivity()` (new) drops the list before every domain decomposition (it is stored
+  behind the neighbour tree, which is freed there); `create_mesh()` sets it up again if there is none.
+- **Image flags are not taken from the list.** AREPO stores, for each neighbour, which periodic image it
+  was, and uses this for the next mesh. It can do so because it wraps positions into the box only at a
+  domain decomposition, where it corrects the stored flags. GADGET-4's integer coordinates wrap whenever a
+  point leaves the box, so a stored flag is wrong as soon as the cell or its neighbour has crossed a box
+  face (found with the boosted runs of the Galilean test, section 21). `voronoi_get_connected_particles()`
+  therefore determines the image anew from the present positions, with the rule of the ghost search
+  (nearest image to the cell that owns the list entry). For a neighbour on another task, the request
+  carries the position of the cell, and the other task determines the image and removes duplicates.
+- **Restart files store the list** (`io/restart.cc`), as AREPO's do. Without it, the first mesh after a
+  restart is built from scratch and its points are inserted in another order; the results then agree with
+  an uninterrupted run to round-off only (measured: 4e-12 in `sedov_3d`). With it they are bitwise
+  identical.
+- AREPO sorts the Delaunay points along a Peano-Hilbert curve after it has collected them from the list
+  (`peano_hilbert_order_DP()`); this is ported with GADGET-4's keys.
 
 
 7. Cell state
@@ -463,6 +508,12 @@ branch:
   because particles move with the fluid velocity. Under `VORONOI` the node needs both sets when
   `TREE_BASED_TIMESTEPS` is on. To be done with the ghost search (M4) and the timestep walk (M5);
   the M2 code does not touch the bounds.
+  **Done in M4/M5** (`ngbtree/ngbtree.h`, `ngbtree/ngbtree_build.cc`, all behind `#ifdef VORONOI`): the
+  existing members `vmin/vmax` hold the bounds of the vertex velocities, with which GADGET-4's
+  `drift_node()` moves the node extent unchanged; new members `fluid_vmin/fluid_vmax` hold the bounds of
+  the fluid velocities. Both, and `MaxCsnd`, are set when the tree is built, exchanged for the top-level
+  leaves and updated by `update_velocities()`. Updating `MaxCsnd` is new: AREPO (and GADGET-4's SPH) set
+  it only when the tree is built, which is not enough for the timestep walk (section 9).
 - Light-cone crossing tests use the drift velocity, hence `VelVertex` for cells. Until M10,
   `LIGHTCONE` together with `VORONOI` is a build error.
 
@@ -474,13 +525,27 @@ branch:
   `dt = CourantFac · R_cell / c_s` (with `|v|` added to `c_s` for a static mesh), limited by
   `CurrentMaxTiStep`, then the comoving and `MaxSizeTimestep` limits GADGET-4 already applies.
 - **Tree-based criterion.** GADGET-4's `sph::tree_based_timesteps` and AREPO's
-  `tree_based_timesteps` are the same algorithm: a tree walk that limits `CurrentMaxTiStep` by
-  `distance / v_signal` to every other cell. GADGET-4's version reads `Csnd`, `VelPred` and uses
-  `2·Hsml` as the minimum distance. With the cell hydro-core of section 7 it runs unchanged; only the
-  minimum distance becomes the cell radius. So nothing is ported here. AREPO makes this criterion
-  optional (`TREE_BASED_TIMESTEPS`); in GADGET-4 it is always on. **DECISION 5:** add
-  `TREE_BASED_TIMESTEPS` as an option under `VORONOI` so that examples configured without it (the
-  1D tests) behave exactly as in AREPO (recommended), or keep it always on?
+  `tree_based_timesteps` are the same idea: a tree walk that limits `CurrentMaxTiStep` by
+  `distance / v_signal` to every other cell. The plan of M1 was to run GADGET-4's walk on cells (decision
+  5 kept `TREE_BASED_TIMESTEPS` an option). **Changed in M5:** AREPO's file is ported instead
+  (`mesh/timestep_treebased.cc`). GADGET-4's walk differs in the minimum distance (two smoothing lengths
+  instead of one cell radius), in the cosmological factors and in the node-opening test, and it is tied to
+  the SPH particle data and to the fetching of tree nodes through shared memory, which the mesh code does
+  not use. With AREPO's criterion the cells get AREPO's timesteps, which is what makes the comparisons of
+  section 21 agree to round-off. The communication uses GADGET-4's `generic_comm`.
+  Two things differ from AREPO, both found with `sedov_3d` (section 21, deviation 13):
+  - *The node-opening test is strictly conservative.* AREPO tests the three dimensions separately
+    (`flag >= 3`), each with the velocity bound of that dimension only. A cell that approaches the target
+    diagonally can have a larger signal speed than any of the three one-dimensional bounds allows for, and
+    its node is then discarded although the cell would have set the timestep. Whether this happens depends
+    on how the cells are grouped into nodes, hence on the domain decomposition and the number of MPI ranks.
+    Here a node is discarded only if `d_box + R_cell >= dt_max (c + MaxCsnd + |dv|_max)`, where `d_box` is
+    the distance of the target from the node's bounding box and `|dv|_max` the largest velocity difference
+    to a cell of the node; then no cell of the node can lower the timestep. The result is the exact
+    minimum over all cells (verified against a direct summation).
+  - *The node bounds are current.* `update_velocities()` is called before the walk, so that the bounds
+    include the cells that the hydro step has just updated. AREPO walks with the bounds of the last tree
+    construction (in `sedov_3d`, which has no gravity, it happens to rebuild the tree at every step).
 - `FORCE_EQUAL_TIMESTEPS` exists in GADGET-4 with the same meaning (`find_global_timesteps`).
 - Face timestep: `face_timestep()` is ported unchanged; it only needs the two cells' time bins and
   `All.Ti_Current`.
@@ -557,7 +622,7 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   examples are verified as they come up, and any gap is closed in the translator, not in the
   checkers.
 - **Restart.** `SphP` is dumped as bytes, so cell state is saved automatically. The mesh itself is
-  not saved; after a restart it is rebuilt, and the connectivity starts empty (section 6.3).
+  not saved; after a restart it is rebuilt. The connectivity list is saved (since M5; section 6.3).
   The static-mesh case rebuilds the mesh once after restart, as AREPO does. AREPO does the same:
   its restart files hold the connectivity list but no tessellation (`io/restart.c`), and `run.c`
   calls `create_mesh()` after a restart.
@@ -761,9 +826,9 @@ footprint. The measured footprint is reported in M4 and M12.
 | # | Deviation | Reason | Effect on results |
 |---|-----------|--------|-------------------|
 | 1 | Connectivity dropped at each domain decomposition (section 6.3) | no hook in GADGET-4's domain exchange | none (cost only) |
-| 2 | Periodic images derived from nearest-image arithmetic instead of shifted search centres (section 6.2) | GADGET-4's tree is integer-based | none intended; verified by the M4 gates |
+| 2 | (withdrawn in M4) Periodic images derived from nearest-image arithmetic instead of shifted search centres | AREPO's default ghost search already takes the nearest image; its code is kept (section 6.2) | none |
 | 3 | Gravity, domain decomposition, time-bin assignment are GADGET-4's | scope | round-off to truncation-level differences where gravity is on |
-| 4 | Tree-based timestep walk is GADGET-4's implementation (section 9) | "only implement if different" | same criterion; step sizes may differ slightly |
+| 4 | (withdrawn in M5) Tree-based timestep walk is GADGET-4's implementation | AREPO's walk is ported instead, because the two differ (section 9) | none; see item 13 |
 | 5 | `LONG_X/Y/Z`, `CELL_CENTER_GRAVITY`, `GRAVITY_NOT_PERIODIC` not available at first | integer positions / gravity solver | affects only `galaxy_merger_star_formation_3d` (M9) |
 | 6 | `REFLECTIVE_X/Y/Z` (reflective and inflow/outflow boundaries) not ported (section 11) | user decision: GADGET-4 has no such boundaries | `shocktube_1d`, `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`, `noh_3d` cannot be repeated |
 | 7 | Output times: GADGET-4 rounds a requested output time to the nearest multiple of the largest power-of-two step not larger than `MaxSizeTimestep`; AREPO writes at the first synchronization point after it (M3) | GADGET-4's output scheduling is kept | snapshots of the two codes are at different times unless the output times are on that grid; `tools/arepo_to_gadget4.py` warns |
@@ -771,6 +836,11 @@ footprint. The measured footprint is reported in M4 and M12.
 | 9 | The 1D mesh checks that it holds all cells in the order of their positions, and `ONEDIMS` requires `FORCE_EQUAL_TIMESTEPS` (M3) | AREPO assumes this silently; with local timesteps its 1D code would give wrong neighbours | none for AREPO's 1D examples, which all use `FORCE_EQUAL_TIMESTEPS` |
 | 10 | `face_timestep()` returns 0 for a face whose smaller time bin is 0 (M3) | GADGET-4 enters its loop at the second half-step, before any timestep exists | none: the step of length zero changes nothing |
 | 11 | `compute_divvel()` (1D, `OUTPUT_DIVVEL`) uses the two faces of the cell; AREPO's indices are shifted by one and leave the array for the first cell (M3) | out-of-bounds access in AREPO | none (all face areas are 1 in 1D) |
+| 12 | The ghost search does its own MPI exchange with movable memory blocks instead of the generic communication pattern (section 6.2, M4) | `generic_comm` holds fixed blocks, in front of which the mesh arrays cannot grow | none (same search; points may be inserted in another order) |
+| 13 | Tree walk of `TREE_BASED_TIMESTEPS`: strictly conservative node-opening test, and node bounds (`MaxCsnd`, fluid velocities) updated before the walk and kept current between tree constructions (section 9, M5) | AREPO's test can skip the cell that sets the timestep; its result then depends on the tree layout and the rank count | timesteps are the exact minimum of AREPO's criterion. Identical to AREPO where AREPO's walk finds the minimum (all tests but one); in `sedov_3d` with a static mesh AREPO's own 4- and 8-rank runs differ by 1e-3, GADGET-4's by 8e-14 |
+| 14 | Periodic image of a neighbour from the connectivity list is determined from the present positions (section 6.3, M5) | GADGET-4's coordinates wrap at any time, AREPO's only at a domain decomposition | none |
+| 15 | First search radius of a cell from a tree estimate, without AREPO's density loop (section 6.2, M4) | the loop only saves search iterations in the first mesh | none |
+| 16 | `OUTPUT_CSND` works without `TREE_BASED_TIMESTEPS`; `OUTPUT_CURLVEL` takes the curl computed with the gradients (AREPO: when the snapshot is written); `voronoi_utils.c`, `write_voronoi_mesh()` and `utils/predicates.c` are not ported (M3 to M5) | not needed by the solver | none |
 
 
 17. Decisions
@@ -802,7 +872,14 @@ Confirmed by the user on 2026-11-10:
 
 Still a proposal:
 
-12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15).
+12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15). Not done in M4.
+
+Open, for the user (found in M5):
+
+14. `sedov_3d` checker: its minimum of 2 for the density maximum of the shell-averaged profile was chosen
+    before the first run and is not reached at 32^3 cells by either code (1.85169 in both). All other criteria pass in both codes. Options: lower the minimum (e.g. to 1.5), raise the
+    resolution of the test, or drop the criterion. Until this is decided the checker is unchanged and
+    reports a failure for both codes.
 
 
 18. M0 results
@@ -976,3 +1053,131 @@ box.
   list (`voronoi_dynamic_update.c`) comes with the 2D/3D mesh in M4 (design decision 4, section 6.3).
 - `READ_MASS_AS_DENSITY_IN_INPUT` is built but has not run (the 1D tests store masses).
 - The tree nodes need two velocity bounds for `TREE_BASED_TIMESTEPS` (section 8), still open.
+
+All four points were closed in M4/M5 (section 21).
+
+
+21. M4 and M5: 2D/3D mesh and hydrodynamics on it
+=================================================
+
+Done 2026-11-14, in one session, because the mesh could only be tested through the solver. The run
+directories are outside the repository (`~/mm-reference/gadget4-runs/`, AREPO's in
+`~/mm-reference/arepo-351aa81/arepo/run/`).
+
+21.1 What was ported
+--------------------
+
+| AREPO file (`src/`) | GADGET-4 file (`src/`) | Content |
+|---------------------|------------------------|---------|
+| `mesh/voronoi/voronoi_3d.c` | `mesh/voronoi/voronoi_3d.cc` | 3D Delaunay construction (point insertion, flips, exact predicates), faces and volumes |
+| `mesh/voronoi/voronoi_2d.c` | `mesh/voronoi/voronoi_2d.cc` | the same in 2D |
+| `utils/mpz_extension.c` | `mesh/voronoi/mpz_extension.cc` | helpers for the GMP integers of the exact predicates |
+| `mesh/voronoi/voronoi_ghost_search.c` | `mesh/voronoi/voronoi_ghost_search.cc` | search for the points that complete the mesh (section 6.2) |
+| `mesh/voronoi/voronoi_dynamic_update.c`, `domain/peano.c` (part) | `mesh/voronoi/voronoi_dynamic_update.cc` | connectivity list between meshes (section 6.3) |
+| `mesh/voronoi/voronoi_check.c` | `mesh/voronoi/voronoi_check.cc` | consistency checks of a tessellation (debugging aids, not called) |
+| `mesh/voronoi/voronoi.c` (rest) | `mesh/voronoi/voronoi.cc` | `compute_voronoi_faces_and_volumes()`, `apply_area_list()`, `derefine_refine_compute_volumes()` |
+| `mesh/voronoi/voronoi_gradients_lsf.c` | `mesh/voronoi/voronoi_gradients_lsf.cc` | least-squares gradients and their limiter (Pakmor et al. 2016), divergence |
+| `time_integration/timestep_treebased.c` | `mesh/timestep_treebased.cc` | tree-based timestep criterion (section 9) |
+| `init/init.c`: `setup_smoothinglengths()` | `main/init.cc` | first search radius of the cells |
+| `io/io_fields.c` (cell fields) | `io/snap_io.cc` | `SurfaceArea`, `NumFacesCell`, `MaxFaceAngle`, `VelocityGradient` for cells |
+| `io/restart.c` (connectivity) | `io/restart.cc` | connectivity list in the restart files |
+
+The large files were converted with a script (function definitions into members of class `voronoi`,
+`P[i].Mass` into `P[i].getMass()`, AREPO's memory, timer and MPI calls into GADGET-4's, branches of options
+that are not offered removed) and then finished by hand; `voronoi_ghost_search.cc` and
+`timestep_treebased.cc` were written by hand along AREPO's files.
+
+Hooks in existing GADGET-4 files (all behind `#ifdef VORONOI`): the two velocity bounds and the sound-speed
+bound of the tree nodes (`ngbtree/ngbtree.h`, `ngbtree_build.cc`), the call of the cells' timestep walk
+(`timestep.cc`), dropping the connectivity before a domain decomposition (`run.cc`, `kicks.cc`), the
+connectivity in restart files (`restart.cc`), the first search radius (`init.cc`), the timers
+`CPU_MESH_DYNAMIC`, `CPU_REFINE`, `CPU_DEREFINE` (`logs/timer.h`).
+
+21.2 Tools and tests outside the repository
+-------------------------------------------
+
+- `extra-examples/sedov_3d/`: the 3D replacement test (README there; also `examples/sedov_3d/`), registered
+  in `run_arepo_examples.py`; AREPO reference run in `arepo/run/examples/sedov_3d`.
+- `run_gadget4_examples.py --ic-from DIR`: takes the initial conditions of an AREPO run. Needed for
+  `yee_2d` and `gresho_2d`, whose `create.py` draws a random number.
+- `compare_runs_l1.py` also compares `Volume` and `CenterOfMass`.
+- `galilean_test.py`: boosted run against unboosted run, for GADGET-4 and (`--arepo`) for AREPO.
+- `plot_m5_results.py`: the figure in `documentation/12_moving_mesh.md`.
+
+21.3 Gates of M4 (mesh)
+-----------------------
+
+| Gate | Result |
+|------|--------|
+| cell volumes sum to the box volume | 3D (`sedov_3d`, 32768 cells, all snapshots): relative deviation 2e-14 to 4e-14. 2D (`yee_2d`): 100 of 100 in the log, snapshot sums agree with AREPO's |
+| per-cell volumes match AREPO's for the same points | `sedov_3d`, initial mesh: L1 difference 3.2e-14, largest 2.4e-13 (`Volume`), centres of mass 2.6e-16. `yee_2d`, `gresho_2d`: cell masses (density times volume, `READ_MASS_AS_DENSITY_IN_INPUT`) agree to 1.3e-14 |
+| mesh identical with 1, 2, 4 and 8 ranks | initial snapshots of `yee_2d` and `sedov_3d` agree to 1e-13 between rank counts; final snapshots see 21.5 |
+
+21.4 Gates of M5 (hydrodynamics)
+--------------------------------
+
+All runs with the examples' own settings: moving mesh with regularization, `TREE_BASED_TIMESTEPS`, local
+timesteps; `yee_2d` and `gresho_2d` on 4 ranks, `sedov_3d` on 8, on the initial conditions of the AREPO
+reference runs.
+
+| Test | AREPO's checker | L1 errors (density, velocity, internal energy) | L1 difference to AREPO at the final time |
+|------|-----------------|-----------------------------------------------|-------------------------------------------|
+| `yee_2d` | pass | 0.000770563, 0.00184623, 0.00158315 (AREPO: the same digits; tolerance 0.005) | 7.8e-13 |
+| `gresho_2d` | pass | 0.000871599, 0.0192594, 0.00675933 (AREPO: the same digits; tolerance 0.030) | 5.2e-12 |
+| `sedov_3d` | all criteria but one pass in both codes (section 17, item 14) | shock radius 0.33 cell sizes from the Sedov-Taylor value; mass, momentum, energy conserved to 9e-16 | 2.9e-8 (AREPO on 4 against 8 ranks: 4.5e-8) |
+
+The difference in `sedov_3d` is round-off amplified by the flow: it grows from 3e-14 at t = 0 to 3e-12 at
+t = 0.01 and 3e-8 at t = 0.04 in both comparisons, and with snapshots every 16th of the first 0.005 time
+units the two codes agree to 2e-13 throughout.
+
+Order of the work as planned (static mesh first, global timesteps first), run as variants in both codes:
+
+| Variant | `yee_2d`: difference to AREPO | `sedov_3d`: difference to AREPO |
+|---------|-------------------------------|---------------------------------|
+| `VORONOI_STATIC_MESH` | 3.6e-12, checker passes | 1.1e-2; AREPO on 4 against 8 ranks 1e-3, GADGET-4 8e-14 (deviation 13: AREPO's timestep walk) |
+| `FORCE_EQUAL_TIMESTEPS` | 5.4e-13, checker passes | 5e-12 at t = 0.01, 1e-10 at 0.02, 1e-4 at 0.04 (amplified round-off; four times as many steps) |
+| `RIEMANN_HLLC` | 2.6e-10, checker passes | both codes stop with "press < 0" in `compute_interface_fluxes()` (not a property of the port) |
+
+Galilean invariance (`galilean_test.py`; boost (1, 0.5), about the sound speed, the vortex crosses the box
+once): the boosted `yee_2d` run reproduces the unboosted one to 3.0e-7 in the L1 norm (density 1.4e-8), far
+below the truncation error of 1e-3. AREPO gives the same numbers to all printed digits (2.954e-07). For
+`gresho_2d`, which already moves through the box in its standard set-up, the same boost changes the result
+by 1.4e-4 in density and 1.2e-3 in velocity (cell masses 1e-2) in both codes, again with identical numbers
+(1.048e-02). The scheme is thus Galilean-invariant to the extent AREPO is.
+
+21.5 Further checks
+-------------------
+
+| Check | Result |
+|-------|--------|
+| rank count, `yee_2d` (1, 2, 8 against 4 ranks, final time) | 7.3e-13, 7.6e-13, 6.0e-13 |
+| rank count, `sedov_3d` (1, 2, 4 against 8 ranks, final time) | 4.3e-8, 2.4e-8, 2.0e-8 (amplified round-off, as between AREPO runs); 8 against 4 ranks step by step over the first 49 steps: identical time bins, differences at most 8e-12 |
+| restart (`sedov_3d` interrupted at t = 0.0206, resumed) | all snapshots bitwise identical to the uninterrupted run (4e-12 before the connectivity list was stored) |
+| 1D tests of M3 | pass, differences to AREPO unchanged |
+| SPH regression `G2-gassphere` (switch off, 4 ranks) | 16 of 16 snapshots bitwise identical to the M0 baseline |
+| plain `make` | the 8 stock examples; the 5 mesh examples; 3D with PM, N-GenIC, `GENERATE_GAS_IN_ICS`, static mesh and all output options; 3D with FMM, hierarchical gravity, HLLC and the refinement options; 2D with refinement options; 1D with HLLC and static mesh |
+
+21.6 Found on the way
+---------------------
+
+- **AREPO's tree-based timestep walk is not exact** (section 9, deviation 13). Found because the 8-rank
+  run of `sedov_3d` differed from the 4-rank run by 1 %; six cells had a timestep 0.4 % too long, and a
+  direct summation over all cells confirmed the 4-rank value.
+- **Stale image flags** in the connectivity list when a cell crosses a box face (section 6.3, deviation
+  14). Found with the boosted run, which stopped with "invalid coordinate range".
+- **Empty top-level leaves** hold a pseudo particle on their own task as well; AREPO's walks stop when
+  they meet one in an imported search.
+- **`generic_comm` cannot be used by code that grows movable memory blocks** during the walk (section 6.2).
+- `sedov_3d` first wrote single-precision snapshots (as `noh_3d`); the 1e-12 checks need
+  `OUTPUT_IN_DOUBLEPRECISION`.
+
+21.7 Points for the next milestones
+-----------------------------------
+
+- Memory per cell has not been measured (planned for M4 in section 15); it is left to M12.
+- `voronoi_check.cc` is compiled but has not run.
+- The refinement placeholders (`do_derefinements_and_refinements()`) and the functions for it that are
+  already ported (`derefine_refine_compute_volumes()`, `voronoi_remove_connection()`) are first used in M7.
+- Star formation and refinement change the number of cells while the connectivity list and the tree
+  exist; the order of the memory blocks must be handled there (M7, M9).
+

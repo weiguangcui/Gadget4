@@ -42,7 +42,7 @@ void sim::find_hydro_timesteps(void)
 
   All.set_cosmo_factors_for_current_time();
 
-#ifndef VORONOI /* for cells, the tree-based criterion returns as the option TREE_BASED_TIMESTEPS */
+#if !defined(VORONOI) || defined(TREE_BASED_TIMESTEPS) /* for cells, the tree-based criterion is an option, as in AREPO */
   NgbTree.tree_based_timesteps();
 #endif
 
@@ -89,7 +89,7 @@ void sim::find_global_timesteps(void)
 {
   All.set_cosmo_factors_for_current_time();
 
-#ifndef VORONOI /* for cells, the tree-based criterion returns as the option TREE_BASED_TIMESTEPS */
+#if !defined(VORONOI) || defined(TREE_BASED_TIMESTEPS) /* for cells, the tree-based criterion is an option, as in AREPO */
   NgbTree.tree_based_timesteps();
 #endif
 
