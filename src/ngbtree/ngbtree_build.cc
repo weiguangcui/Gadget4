@@ -804,6 +804,12 @@ void ngbtree::update_velocities(void)
     {
       int target = Tp->TimeBinsHydro.ActiveParticleList[i];
 
+#ifdef VORONOI
+      /* cells dissolved by the derefinement in this step are marked with -1 in the list (as in AREPO) */
+      if(target < 0)
+        continue;
+#endif
+
       if(Tp->P[target].getType() == 0)
         update_vbounds(target, &nchanged, nodelist, flag_changed);
     }

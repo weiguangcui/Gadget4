@@ -357,10 +357,6 @@
 #error "VORONOI cannot be used together with COOLING and STARFORMATION yet"
 #endif
 
-#if defined(ADAPTIVE_HYDRO_SOFTENING)
-#error "VORONOI cannot be used together with ADAPTIVE_HYDRO_SOFTENING yet"
-#endif
-
 #if defined(ISOTHERM_EQS)
 #error "VORONOI cannot be used together with ISOTHERM_EQS yet"
 #endif
@@ -369,9 +365,13 @@
 #error "VORONOI cannot be used together with stretched boxes (LONG_X_BITS, LONG_Y_BITS, LONG_Z_BITS) yet"
 #endif
 
-/* moving-mesh options whose code is not ported yet; an option is taken off this list by the milestone that ports it */
-#if defined(JEANS_REFINEMENT)
-#error "One of the selected moving-mesh options is not available yet"
+/* as in AREPO, the refinement works in 2D and 3D only */
+#if defined(ONEDIMS) && (defined(REFINEMENT_SPLIT_CELLS) || defined(REFINEMENT_MERGE_CELLS))
+#error "VORONOI: refinement and derefinement are not available in 1D (ONEDIMS)"
+#endif
+
+#if defined(JEANS_REFINEMENT) && !defined(SELFGRAVITY)
+#error "JEANS_REFINEMENT requires SELFGRAVITY"
 #endif
 
 /* the 1D mesh holds all cells at every synchronization point (as in AREPO, whose 1D examples all use this option) */

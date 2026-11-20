@@ -399,6 +399,8 @@ OBJS    := $(filter-out sph/density.o sph/hydra.o sph/init_entropy.o sph/artific
                         time_integration/timestep_treebased.o, $(OBJS))
 SUBDIRS += mesh mesh/voronoi hydro
 OBJS    += mesh/mesh.o mesh/set_vertex_velocities.o mesh/timestep_treebased.o \
+           mesh/refinement.o mesh/criterion_refinement.o mesh/criterion_derefinement.o \
+           mesh/voronoi/voronoi_refinement.o mesh/voronoi/voronoi_derefinement.o \
            mesh/voronoi/voronoi.o mesh/voronoi/voronoi_exchange.o \
            mesh/voronoi/voronoi_1d.o mesh/voronoi/voronoi_gradients_onedims.o \
            mesh/voronoi/voronoi_2d.o mesh/voronoi/voronoi_3d.o mesh/voronoi/mpz_extension.o \

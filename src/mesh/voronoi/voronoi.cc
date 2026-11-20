@@ -56,8 +56,8 @@
  *   the case at start-up, after a restart and after a domain decomposition (documentation/moving_mesh_design.md,
  *   section 6.3). In 1D, where no routine reads the list, it is not built.
  * - Positions of mesh-generating points are converted from GADGET-4's integer coordinates.
- * - Left out: the branches of AREPO's CREATE_FULL_MESH, DOUBLE_STENCIL, OPTIMIZE_MEMORY_USAGE, VERBOSE and
- *   ADAPTIVE_HYDRO_SOFTENING options and of the reflective boundaries.
+ * - Left out: the branches of AREPO's CREATE_FULL_MESH, DOUBLE_STENCIL, OPTIMIZE_MEMORY_USAGE and VERBOSE options
+ *   and of the reflective boundaries.
  *
  * \par Major modifications and contributions:
  *
@@ -307,6 +307,10 @@ void voronoi::create_mesh(void)
         continue;
 
       vol += SphP[i].Volume;
+
+#ifdef ADAPTIVE_HYDRO_SOFTENING
+      P[i].setSofteningClass(Tp->get_softeningtype_for_hydro_particle(i)); /* AREPO: get_softeningtype_for_hydro_cell() */
+#endif /* #ifdef ADAPTIVE_HYDRO_SOFTENING */
     }
 
   MPI_Reduce(&vol, &voltot, 1, MPI_DOUBLE, MPI_SUM, 0, D->Communicator);

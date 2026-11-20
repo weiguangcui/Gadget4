@@ -13,15 +13,15 @@ mapping of AREPO's files and variables to GADGET-4, and all
 intentional deviations from AREPO are described in
 `documentation/moving_mesh_design.md`.
 
-**Status (milestones M4 and M5).** The finite-volume solver (exact and
+**Status (milestones M4 to M7).** The finite-volume solver (exact and
 HLLC Riemann solvers, slope-limited linear reconstruction, the two flux
 half-steps per step of Pakmor et al. 2016, motion and regularization
 of the mesh), the construction of the mesh in 1D, 2D and 3D on any
 number of MPI ranks, local timesteps and the tree-based timestep
-criterion are ported and tested against AREPO. The coupling to
-gravity, comoving integration and refinement follow in the next
-milestones; until then a run with gas stops at start-up if it needs
-one of them.
+criterion, the coupling of the cells to self-gravity, and refinement
+and derefinement are ported and tested against AREPO. Comoving
+integration follows in the next milestone; until then a cosmological
+run with gas stops at start-up.
 
 
 Usage                                                      {#mm_usage}
@@ -36,11 +36,13 @@ read as for SPH (`InternalEnergy` holds the specific thermal energy).
 Snapshots contain the same fields as AREPO's, with AREPO's dataset
 names (`CenterOfMass`, `Volume`, `PressureGradient`, ...).
 
-At present, pure hydrodynamics in a periodic box can be simulated: in
-3D, in 2D (`TWODIMS`) and in 1D (`ONEDIMS`; on one MPI rank and with
-`FORCE_EQUAL_TIMESTEPS`, as in AREPO's 1D examples). Cells may have
-individual timesteps; `TREE_BASED_TIMESTEPS` adds AREPO's non-local
-timestep criterion, which all of AREPO's 2D and 3D examples use.
+At present, gas in a periodic box can be simulated, with or without
+self-gravity: in 3D, in 2D (`TWODIMS`) and in 1D (`ONEDIMS`; on one MPI
+rank and with `FORCE_EQUAL_TIMESTEPS`, as in AREPO's 1D examples).
+Cells may have individual timesteps; `TREE_BASED_TIMESTEPS` adds
+AREPO's non-local timestep criterion, which all of AREPO's 2D and 3D
+examples use. In 2D and 3D cells can be split and merged
+(`REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`).
 
 AREPO's settings can be translated with
 
@@ -56,12 +58,14 @@ rounds a requested output time to the nearest multiple of the largest
 power-of-two step not larger than `MaxSizeTimestep`, while AREPO
 writes at the first synchronization point after it.
 
-Five examples are included: `examples/wave_1d` (AREPO's sound-wave
+Eight examples are included: `examples/wave_1d` (AREPO's sound-wave
 test), `examples/shocktube_double_1d` (a periodic double shock tube
 that replaces AREPO's `shocktube_1d`, whose inflow/outflow boundaries
 are not ported), `examples/yee_2d` and `examples/gresho_2d` (AREPO's
-two vortex tests) and `examples/sedov_3d` (a point explosion in a
-periodic box, which replaces AREPO's `noh_3d` for the same reason).
+two vortex tests), `examples/sedov_3d` (a point explosion in a
+periodic box, which replaces AREPO's `noh_3d` for the same reason),
+`examples/evrard_3d` and `examples/polytrope_3d` (self-gravity) and
+`examples/sedov_refine_3d` (refinement and derefinement).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 
@@ -112,6 +116,29 @@ AREPO gives the same number. A run interrupted and resumed from
 restart files gives bitwise identical snapshots. With the switch off,
 the SPH code gives bitwise identical results to the unmodified code.
 
+**Self-gravity (`evrard_3d`, `polytrope_3d`) and refinement
+(`sedov_refine_3d`).** A polytrope in hydrostatic equilibrium stays in
+equilibrium in both codes: its central density agrees between them to
+0.1 per cent at all times. In the Evrard collapse the thermal, kinetic
+and potential energies agree to 0.1 per cent and the radial profiles to
+0.04 to 1 per cent (median), with larger local differences at the shock
+front. The differences are those of the two gravity solvers, which
+this port does not unify. Both codes change the total energy of the
+Evrard collapse by 35 per cent of the initial potential energy in the
+central shock: public AREPO couples gravity to the cells through their
+velocities only, and the mass that flows across faces carries
+potential energy that is not accounted for. With refinement and
+derefinement, the number of cells of the two codes agrees to 0.1 per
+cent and the distribution of cell masses to a few per cent; a restarted
+run gives bitwise identical snapshots.
+
+![gravity and refinement](../../documentation/img/moving_mesh_gravity_refinement.png)
+
+AREPO shifts the whole box by a random vector at every domain
+decomposition when self-gravity is on, and then writes a wrong
+`CenterOfMass` field; it is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` for
+the comparisons. GADGET-4 does not shift the box.
+
 Two differences to AREPO were found with these tests and are
 described in `documentation/moving_mesh_design.md`: the tree walk of
 `TREE_BASED_TIMESTEPS` is exact here, whereas AREPO's can skip the
@@ -126,11 +153,12 @@ Limitations                                                {#mm_limits}
 
 - The 1D mesh runs on one MPI rank and needs `FORCE_EQUAL_TIMESTEPS`,
   as in AREPO.
-- No gravity, no comoving integration, no refinement and no cooling or
-  star formation for gas cells yet.
+- No comoving integration and no cooling or star formation for gas
+  cells yet.
+- Refinement and derefinement work in 2D and 3D only (as in AREPO).
 - Not ported, by decision: reflective and inflow/outflow boundaries
   (AREPO's `REFLECTIVE_X/Y/Z`); mesh runs are always periodic.
-- `JEANS_REFINEMENT` and `ISOTHERM_EQS` are not available yet.
+- `ISOTHERM_EQS` is not available yet.
 - The search for the neighbours of a cell across a periodic boundary
   takes the nearest image; the box must therefore be at least a few
   cells wide in every dimension.

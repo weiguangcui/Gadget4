@@ -71,8 +71,9 @@ void simparticles::assign_hydro_timesteps(void)
           int bin;
           timebins_get_bin_and_do_validity_checks(ti_step, &bin, P[target].getTimeBinHydro());
 
-#ifdef SELFGRAVITY
+#if defined(SELFGRAVITY) && !defined(VORONOI)
           /* we enforce that the hydro timestep is nested inside the gravity step */
+          /* (for cells this is done by update_timesteps_from_gravity() once the gravity timesteps are known) */
           if(bin > P[target].TimeBinGrav)
             bin = P[target].TimeBinGrav;
 #endif
@@ -83,6 +84,37 @@ void simparticles::assign_hydro_timesteps(void)
         }
     }
 }
+
+#ifdef VORONOI
+/*! \brief Moves cells to a lower hydrodynamical timestep bin if required by the gravity timestep.
+ *
+ *  Ported from AREPO (public version, commit 351aa81), update_timesteps_from_gravity() in
+ *  src/time_integration/timestep.c. AREPO, and GADGET-4 under VORONOI, determine the hydrodynamical timesteps before
+ *  the gravity timesteps; this function then makes the hydrodynamical step of a cell fit into its gravity step.
+ */
+void simparticles::update_timesteps_from_gravity(void)
+{
+#ifdef FORCE_EQUAL_TIMESTEPS
+  return; /* don't need to do this */
+#else
+#if defined(SELFGRAVITY) || defined(EXTERNALGRAVITY)
+  for(int idx = 0; idx < TimeBinsHydro.NActiveParticles; idx++)
+    {
+      int i = TimeBinsHydro.ActiveParticleList[idx];
+      if(i < 0)
+        continue;
+
+      if(P[i].TimeBinGrav < P[i].getTimeBinHydro())
+        {
+          int binold = P[i].getTimeBinHydro();
+          TimeBinsHydro.timebin_move_particle(i, binold, P[i].TimeBinGrav);
+          P[i].setTimeBinHydro(P[i].TimeBinGrav);
+        }
+    }
+#endif
+#endif
+}
+#endif
 
 #ifdef FORCE_EQUAL_TIMESTEPS
 void sim::find_global_timesteps(void)

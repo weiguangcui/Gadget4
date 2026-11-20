@@ -423,6 +423,9 @@ class simparticles : public intposconvert, public setcomm
   void timebins_get_bin_and_do_validity_checks(integertime ti_step, int *bin_new, int bin_old);
 
   void assign_hydro_timesteps(void);
+#ifdef VORONOI
+  void update_timesteps_from_gravity(void);
+#endif
   void timebin_cleanup_list_of_active_particles(void);
 
   int test_if_grav_timestep_is_too_large(int p, int bin);
@@ -431,7 +434,11 @@ class simparticles : public intposconvert, public setcomm
 #ifdef ADAPTIVE_HYDRO_SOFTENING
   int get_softeningtype_for_hydro_particle(int i)
   {
+#ifdef VORONOI
+    double soft = All.GasSoftFactor * SphP[i].get_cell_radius(); /* AREPO: get_softeningtype_for_hydro_cell() */
+#else
     double soft = All.GasSoftFactor * SphP[i].Hsml;
+#endif
 
     if(soft <= All.ForceSoftening[NSOFTCLASSES])
       return NSOFTCLASSES;

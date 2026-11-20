@@ -358,6 +358,48 @@ void domain<simparticles>::domain_rearrange_particle_sequence(void)
       }
   /*Now we have rearranged the particles,
    *we don't need to do it again unless there are more stars*/
+
+#if defined(VORONOI) && defined(REFINEMENT_MERGE_CELLS)
+  /* Cells dissolved by the derefinement keep their place with zero mass and ID until here (as in AREPO,
+   * domain/domain_rearrange.c, from which this is taken): they are removed now. */
+  int count_elim = 0, count_gaselim = 0;
+
+  for(int i = 0; i < Tp->NumPart; i++)
+    if(Tp->P[i].getMass() == 0 && Tp->P[i].ID.get() == 0)
+      {
+        if(Tp->P[i].getType() == 0)
+          {
+            Tp->P[i]      = Tp->P[Tp->NumGas - 1];
+            Tp->SphP[i]   = Tp->SphP[Tp->NumGas - 1];
+            domain_key[i] = domain_key[Tp->NumGas - 1];
+
+            Tp->P[Tp->NumGas - 1]      = Tp->P[Tp->NumPart - 1];
+            domain_key[Tp->NumGas - 1] = domain_key[Tp->NumPart - 1];
+
+            Tp->NumGas--;
+            count_gaselim++;
+          }
+        else
+          {
+            Tp->P[i]      = Tp->P[Tp->NumPart - 1];
+            domain_key[i] = domain_key[Tp->NumPart - 1];
+          }
+
+        Tp->NumPart--;
+        i--;
+        count_elim++;
+      }
+
+  long long count[2] = {count_elim, count_gaselim}, tot[2];
+
+  MPI_Allreduce(count, tot, 2, MPI_LONG_LONG, MPI_SUM, Communicator);
+
+  if(tot[0] > 0)
+    mpi_printf("DOMAIN: Eliminated %lld derefined/swallowed gas cells.\n", tot[1]);
+
+  Tp->TotNumPart -= tot[0];
+  Tp->TotNumGas -= tot[1];
+#endif
 }
 
 template <>

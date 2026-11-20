@@ -200,8 +200,7 @@ struct fvs_stat
  *
  *  State of the port (milestones M4 and M5): the finite-volume solver (fluxes, Riemann solvers, update of
  *  the primitive variables, vertex velocities), the mesh construction in 1D, 2D and 3D with its gradients,
- *  and the tree-based timestep criterion. The refinement is a placeholder that stops a run with gas cells
- *  (mesh/mesh.cc).
+ *  the tree-based timestep criterion, the coupling to gravity, and refinement and derefinement.
  */
 class voronoi : public sph
 {
@@ -473,7 +472,53 @@ class voronoi : public sph
 
 #ifdef REFINEMENT
   /* mesh/refinement.c */
+  char *FlagDoNotRefine       = NULL;
+  int NeedDomainDecomposition = 0; /*!< GADGET-4: set if refinement has used up most of the free particle storage */
   void do_derefinements_and_refinements(void);
+  void refinement_prepare(void);
+  void refinement_cleanup(void);
+  void move_collisionless_particle(int new_i, int old_i);
+  void calculate_maxid(void);
+  void ngb_update_rangebounds(int i, int *nchanged, int *nodelist, char *flag_changed);
+  void ngb_finish_rangebounds_update(int nchanged, int *nodelist);
+#endif
+
+#if defined(REFINEMENT_SPLIT_CELLS) && !defined(ONEDIMS)
+  /* mesh/criterion_refinement.c, mesh/voronoi/voronoi_refinement.c */
+  int should_this_cell_be_split(int i);
+  int can_this_cell_be_split(int i);
+  int refine_criterion_default(int i);
+  int refine_criterion_jeans_ref(int i);
+  int jeans_refinement_criteria(int i);
+#ifdef REFINEMENT_VOLUME_LIMIT
+  int refine_criterion_volume(int i);
+#endif
+  void refine_add_ngb(int i, int j);
+  int do_refinements(void);
+
+  /*! \brief Allocates the neighbour tree with room for the cells that refinement creates.
+   *
+   *  New in GADGET-4. Indices of particles in the tree must be smaller than its MaxPart, which GADGET-4 sets to the
+   *  number of cells. New cells are inserted into the tree as in AREPO, so the tree is allocated for MaxPartSph cells.
+   *  (A negative argument, used after a restart, keeps the stored value.)
+   */
+  void treeallocate(int max_partindex, simparticles *Pptr, domain<simparticles> *Dptr)
+  {
+    ngbtree::treeallocate(max_partindex < 0 ? max_partindex : Pptr->MaxPartSph, Pptr, Dptr);
+  }
+#endif
+
+#if defined(REFINEMENT_MERGE_CELLS) && !defined(ONEDIMS)
+  /* mesh/criterion_derefinement.c, mesh/voronoi/voronoi_derefinement.c */
+  int derefine_should_this_cell_be_merged(int i, int flag);
+  int derefine_criterion_default(int i);
+  int derefine_criterion_jeans_ref(int i);
+  int jeans_derefinement_criteria(int i);
+  void derefine_add_ngb(int edge, int i, int j, double area, int t, int nr);
+  int do_derefinements(void);
+  void derefine_apply_probe_list(void);
+  void derefine_apply_flux_list(void);
+  void derefine_exchange_flag(void);
 #endif
 
  private:

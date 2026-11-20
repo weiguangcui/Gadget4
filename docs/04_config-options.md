@@ -738,15 +738,15 @@ options keep their AREPO names. The design is described in
 HLLC Riemann solvers, slope-limited reconstruction, the two flux
 half-steps of Pakmor et al. 2016, mesh motion and regularization) and
 the mesh construction in 1D, 2D and 3D are ported, including local
-timesteps and the tree-based timestep criterion. Pure hydrodynamics in
-a periodic box can therefore be simulated in any dimension, in 2D and
-3D on any number of MPI ranks (the 1D mesh runs on one rank and needs
-`FORCE_EQUAL_TIMESTEPS`, as in AREPO). The coupling of the cells to
-gravity, comoving integration and refinement are not ported yet: a code
-built with `VORONOI` runs simulations without gas in any configuration,
-but stops at start-up (or at the first refinement step) if a
-simulation with gas needs one of these parts. `JEANS_REFINEMENT` has no
-code behind it yet and stops the compilation with an error message.
+timesteps and the tree-based timestep criterion, the coupling of the
+cells to self-gravity (tree, PM, FMM, hierarchical time integration,
+adaptive gravitational softening), and refinement and derefinement of
+cells. Simulations with gas in a periodic box can therefore be run in
+any dimension, in 2D and 3D on any number of MPI ranks (the 1D mesh
+runs on one rank and needs `FORCE_EQUAL_TIMESTEPS`, and refinement
+works in 2D and 3D only, as in AREPO). Comoving integration is not
+ported yet: a code built with `VORONOI` stops at start-up if a
+cosmological simulation contains gas.
 The entries below describe the intended behaviour.
 
 The script `tools/arepo_to_gadget4.py` translates the `Config.sh` and
@@ -835,6 +835,8 @@ AREPO's walk can do (see `documentation/moving_mesh_design.md`).
 
 Enables refinement: cells that fulfil the refinement criterion
 selected with the parameter `RefinementCriterion` are split into two.
+New cells get IDs above the largest ID of the simulation. Not available
+in 1D.
 
 -------
 
@@ -842,7 +844,9 @@ selected with the parameter `RefinementCriterion` are split into two.
 
 Enables derefinement: cells that fulfil the criterion selected with
 the parameter `DerefinementCriterion` are removed, and their content
-is distributed among their neighbours.
+is distributed among their neighbours. A removed cell keeps its place
+with zero mass and ID until the next domain decomposition, as in AREPO.
+Not available in 1D.
 
 -------
 
@@ -858,7 +862,9 @@ neighbouring cells to `MaxVolumeDiff`.
 
 Adds a refinement criterion for self-gravitating gas: a cell is
 refined if its Jeans length is smaller than the given number of cell
-diameters. Requires `REFINEMENT_SPLIT_CELLS`.
+diameters (with `RefinementCriterion` 2), and derefined only if it is
+resolved by 1.5 times this number (with `DerefinementCriterion` 2).
+Requires `REFINEMENT_SPLIT_CELLS` and `SELFGRAVITY`.
 
 -------
 

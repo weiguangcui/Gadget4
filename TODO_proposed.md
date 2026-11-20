@@ -227,11 +227,13 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
     box faces), run with AREPO and GADGET-4 on the same ICs. The test definition goes into
     `~/mm-reference/extra-examples/`, and its AREPO reference run is part of M5.
   - Gate: Galilean invariance, i.e. a boosted run matches an unboosted one.
-- [ ] **M6 Gravity coupling.**
+- [x] **M6 Gravity coupling.** Done 2026-11-20, except for one open question on the energy criterion of the Evrard
+  test (progress log; design document, section 17, item 15, and section 22).
   - Gate: an Evrard collapse (from `examples/G2-gassphere` ICs plus background cells) conserves energy,
     and its profiles match an AREPO run on identical ICs.
   - Gate: a 3D polytrope in hydrostatic equilibrium stays static.
-- [ ] **M7 Refinement and derefinement.**
+- [x] **M7 Refinement and derefinement.** Done 2026-11-20 (design document, section 23). AREPO's examples with
+  refinement form stars; the gate test is the new `sedov_refine_3d`.
   - Gate: the cell-count history and the cell-mass distribution match AREPO's.
   - Gate: IDs stay unique.
   - Gate: restarting mid-run gives the same result as an uninterrupted run.
@@ -617,4 +619,43 @@ with plain `make`.
 
 **Not done.** Memory per cell was not measured (moved to M12). `sedov_3d` with `RIEMANN_HLLC` stops with a negative
 pressure in both codes.
+
+### 2026-11-20: M6 Gravity coupling and M7 Refinement
+
+Continued without stopping for reviews, as the user asked on 2026-11-13. Details: design document, sections 22 and 23.
+
+**What changed.**
+- M6: gravity kicks of cells change momentum and total energy (AREPO's `kick_particle()`, at all six kick sites);
+  hydrodynamical timesteps before the gravity half-step and limited by the gravity timestep afterwards, gravity bin of a
+  cell not above its hydro bin without hierarchical gravity (decision 3); `ADAPTIVE_HYDRO_SOFTENING` from the cell
+  radius. A race at start-up (a rank walking up an unfinished shared tree forever) is fixed.
+- M7: AREPO's refinement and derefinement, with the criteria; new cells are inserted into GADGET-4's neighbour tree,
+  which is allocated with room for them; dissolved cells are removed at the next domain decomposition; a domain
+  decomposition is requested when the storage gets full. Two bugs found on the way (tree reallocation bypassing the room
+  for new cells; removed cells in the list of active cells) are fixed.
+- New tests (outside the repository in `extra-examples/`, and as `examples/`): `evrard_3d`, `polytrope_3d`,
+  `sedov_refine_3d`. New tools: `evrard_profiles.py`, `plot_m7_results.py`, `run_variant_both.py --arepo-only`.
+- Found in AREPO: with self-gravity it shifts the box randomly at every domain decomposition and then writes a wrong
+  `CenterOfMass` field. The AREPO references of the gravity tests use `DO_NOT_RANDOMIZE_DOMAINCENTER`.
+
+**Gates.**
+
+| Gate | Result |
+|------|--------|
+| M6: polytrope stays static | pass in both codes; central density agrees to 0.1 per cent at all times |
+| M6: Evrard collapse matches AREPO | energies agree to 0.1 per cent, radial profiles to 0.04 to 1 per cent (median) |
+| M6: Evrard collapse conserves energy | **fails in both codes alike**: 35 per cent of the initial potential energy (decision needed, below) |
+| M7: cell-count history and cell-mass distribution match AREPO | cell counts to 0.1 per cent, mass histograms to a few per cent |
+| M7: IDs unique | yes, in every snapshot of both codes |
+| M7: restart equals uninterrupted run | bitwise identical |
+
+**Further checks.** All earlier tests unchanged. `sedov_3d` on 1, 4, 8 ranks agrees to 4e-8. SPH regression: 16 of 16
+snapshots bitwise identical. All configurations build with plain `make`.
+
+**Open, needs the user.**
+- `evrard_3d`: both codes change the total energy by 0.35 of the initial potential energy (in the shock), against the
+  3 per cent I set before the first run. Public AREPO does not account for the potential energy carried by mass fluxes.
+  Options: compare with AREPO instead of the absolute criterion, change the test, or (later) port a conservative coupling
+  as a deviation. Checker unchanged.
+- `sedov_3d`: the density-maximum criterion (2) is not reached by either code (1.85); see the M5 entry.
 

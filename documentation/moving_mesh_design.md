@@ -4,8 +4,9 @@ Moving-mesh hydrodynamics in GADGET-4: design
 Status: **reviewed by the user on 2026-11-10 (milestone M1)**; decisions are listed in section 17.
 The skeleton of milestone M2 exists (section 19): the switch, the cell structure, the solver class,
 the options and parameters. Milestone M3 (section 20) ported the finite-volume solver and the 1D mesh,
-milestones M4 and M5 (section 21) the 2D/3D mesh and its hydrodynamics with local timesteps. Gravity,
-comoving integration and refinement for cells are not ported yet.
+milestones M4 and M5 (section 21) the 2D/3D mesh and its hydrodynamics with local timesteps, M6 (section 22) the
+coupling to gravity and M7 (section 23) refinement and derefinement. Comoving integration for cells is not ported
+yet.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -117,12 +118,13 @@ Further checks added in M2 (`data/constants.h`):
   `JEANS_REFINEMENT`, `READ_MASS_AS_DENSITY_IN_INPUT`, `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`,
   `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_CSND`;
   after M3 it held `TREE_BASED_TIMESTEPS`, `JEANS_REFINEMENT`, `OUTPUT_SURFACE_AREA` and
-  `OUTPUT_MESH_FACE_ANGLE`; after M5 it holds `JEANS_REFINEMENT`. Without this list such an option would
-  be accepted and silently ignored.
+  `OUTPUT_MESH_FACE_ANGLE`; after M5 it held `JEANS_REFINEMENT`; since M7 it is empty. Without this list such
+  an option would be accepted and silently ignored. Since M7: refinement is not available in 1D (as in
+  AREPO), and `JEANS_REFINEMENT` requires `SELFGRAVITY`.
 - Parts that exist in the build but not yet for gas stop the run instead: with gas in the initial
-  conditions, `mesh_init()` stops the run with `SELFGRAVITY` or `EXTERNALGRAVITY` (coupling to gravity,
-  M6) and with comoving integration (M8); the placeholder of the refinement stops it at the first
-  refinement step (M7). (Until M4 it also stopped the run in 2D and 3D.)
+  conditions, `mesh_init()` stops the run with comoving integration (M8). (Until M4 it also stopped the run
+  in 2D and 3D, until M6 with gravity; until M7 the placeholder of the refinement stopped it at the first
+  refinement step.)
 - Added in M3: `ONEDIMS` requires `FORCE_EQUAL_TIMESTEPS` (section 20); `ISOTHERM_EQS` and the stretched
   boxes (`LONG_X_BITS` etc.) are not available yet.
 - Temporary: `VORONOI` cannot be combined with `LIGHTCONE` (until M10), `FOF`/`SUBFIND` (M10),
@@ -841,6 +843,8 @@ footprint. The measured footprint is reported in M4 and M12.
 | 14 | Periodic image of a neighbour from the connectivity list is determined from the present positions (section 6.3, M5) | GADGET-4's coordinates wrap at any time, AREPO's only at a domain decomposition | none |
 | 15 | First search radius of a cell from a tree estimate, without AREPO's density loop (section 6.2, M4) | the loop only saves search iterations in the first mesh | none |
 | 16 | `OUTPUT_CSND` works without `TREE_BASED_TIMESTEPS`; `OUTPUT_CURLVEL` takes the curl computed with the gradients (AREPO: when the snapshot is written); `voronoi_utils.c`, `write_voronoi_mesh()` and `utils/predicates.c` are not ported (M3 to M5) | not needed by the solver | none |
+| 17 | No random displacement of the box at domain decompositions. AREPO shifts all positions by a random vector at every domain decomposition when `SELFGRAVITY` is on in 3D (`do_box_wrapping()`, unless `DO_NOT_RANDOMIZE_DOMAINCENTER`); GADGET-4's equivalent, `RANDOMIZE_DOMAINCENTER`, cannot be combined with `VORONOI` (section 3.1) (M6) | cell centres of mass and the mesh would have to follow the shift | gravity tree errors are not decorrelated between steps. For comparisons AREPO is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` (section 22) |
+| 18 | Refinement: new cells are inserted into GADGET-4's neighbour tree, which is allocated for `MaxPartSph` cells; the particle storage is not enlarged during the refinement step (AREPO: `domain_resize_storage()`), but a domain decomposition is requested for the next step when less than 10 per cent of it is free; the scratch arrays `trilist` and `volume` of the derefinement are movable blocks (M7) | GADGET-4's tree numbers its nodes after the particles; the storage lies in front of the tree and the mesh in memory | none, unless a step refines more than 10 per cent of the cells on a rank (the run then stops with a message) |
 
 
 17. Decisions
@@ -874,13 +878,22 @@ Still a proposal:
 
 12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15). Not done in M4.
 
-Open, for the user (found in M5):
+Open, for the user (found in M5 to M7):
 
 14. `sedov_3d` checker: its minimum of 2 for the density maximum of the shell-averaged profile was chosen
     before the first run and is not reached at 32^3 cells by either code (1.85169 in both). All other criteria pass in both codes. Options: lower the minimum (e.g. to 1.5), raise the
     resolution of the test, or drop the criterion. Until this is decided the checker is unchanged and
     reports a failure for both codes.
 
+
+15. `evrard_3d` checker (M6 gate): the total energy changes by 35 per cent of the initial potential energy between
+    t = 0.8 and 1.2 (the shock), in AREPO (0.353) and in GADGET-4 (0.354) alike, against the 3 per cent that I chose
+    before the first run. The two codes agree in every energy to 0.1 per cent. The gravity source terms of public AREPO
+    (kicks of the cell velocities, `do_gravity_hydro.c`) do not account for the potential energy that the mass fluxes
+    between cells carry, so energy is not conserved where mass moves across faces, as in the central shock. Options:
+    accept this as a property of the method and change the criterion to a comparison with AREPO; or make the test
+    less demanding (e.g. no background cells, or a weaker collapse); or port a conservative coupling later, which would
+    be a deviation from AREPO. The checker is unchanged; both codes fail this one criterion and pass the others.
 
 18. M0 results
 ==============
@@ -1180,4 +1193,128 @@ by 1.4e-4 in density and 1.2e-3 in velocity (cell masses 1e-2) in both codes, ag
   already ported (`derefine_refine_compute_volumes()`, `voronoi_remove_connection()`) are first used in M7.
 - Star formation and refinement change the number of cells while the connectivity list and the tree
   exist; the order of the memory blocks must be handled there (M7, M9).
+
+
+22. M6: coupling of the cells to gravity
+========================================
+
+Done 2026-11-20 (the tests on 2026-11-14 and 2026-11-20).
+
+22.1 What was ported or changed
+-------------------------------
+
+| AREPO (`src/`) | GADGET-4 (`src/`) | Content |
+|----------------|-------------------|---------|
+| `time_integration/do_gravity_hydro.c`: `kick_particle()` | `time_integration/kicks.cc` | a gravity kick of a cell changes its velocity, momentum and total energy; used at all six kick sites of GADGET-4 (tree and PM, first and second half, with and without `HIERARCHICAL_GRAVITY`) |
+| `time_integration/timestep.c`: `update_timesteps_from_gravity()` | `time_integration/timestep.cc` | the hydrodynamical timestep of a cell is limited by its gravity timestep after the gravity timesteps are known |
+| `main/run.c`: order of `find_timesteps_without_gravity()` and the gravity half-step | `main/run.cc` | for cells the hydrodynamical timesteps are determined before the gravity half-step, as in AREPO |
+| `do_gravity_hydro.c`: gravity bin of a cell not larger than its hydro bin without `HIERARCHICAL_GRAVITY` | `kicks.cc` | decision 3 of section 17 |
+| `gravity/grav_softening.c`: `get_softeningtype_for_hydro_cell()` | `data/simparticles.h`, set in `create_mesh()` | `ADAPTIVE_HYDRO_SOFTENING` with the cell radius times `GasSoftFactor` |
+
+`mesh_init()` no longer stops runs with gas and gravity; `ADAPTIVE_HYDRO_SOFTENING` is no longer excluded
+(`constants.h`). With `VORONOI`, the starting search radius of the cells (`sim::setup_smoothinglengths()`) waits for
+all ranks after building its tree: a rank once read top-level nodes in shared memory before they were finished and
+walked up the tree forever (found with an 8-rank run of `sedov_3d`).
+
+22.2 Tests
+----------
+
+Two new tests in `~/mm-reference/extra-examples/` (README in each; the thresholds were set before the first run):
+
+- `evrard_3d`: the Evrard collapse (M = R = G = 1, 11536 cells in the sphere) in a periodic box of length 6 filled with
+  background cells of density 1e-5; periodic gravity in both codes. `check.py`: mass conservation, total energy within
+  3 per cent of the initial potential energy, collapse (thermal energy at t = 1.2 at least 5 times the initial one).
+- `polytrope_3d`: an n = 1 polytrope (the star of AREPO's `polytrope_1d_spherical`) of radius 0.2 at the centre of a
+  periodic box of length 1, 48^3 cells. `check.py`: mass conservation; central density within 10 per cent and rms
+  velocity below 10 per cent of the sound speed until t = 2 (about two free-fall times).
+
+AREPO shifts the box randomly at every domain decomposition when self-gravity is on (section 16, item 17) and writes
+`CenterOfMass` without undoing the shift, so that its `CenterOfMass` field is wrong in gravity runs by a constant
+vector (found because AREPO failed `polytrope_3d`, whose checker uses `CenterOfMass`). The AREPO reference runs of
+both tests are therefore made with `DO_NOT_RANDOMIZE_DOMAINCENTER` (`run_variant_both.py --arepo-only`, run
+directories `arepo/run/variants/<test>_norand`). GADGET-4 never shifts the box under `VORONOI`.
+
+| Test | AREPO | GADGET-4 | Comparison |
+|------|-------|----------|------------|
+| `polytrope_3d` | pass | pass | central density at t = 0.5, 1, 1.5, 2: 0.92485, 0.87659, 0.88302, 0.86824 (AREPO) and 0.92483, 0.87740, 0.88364, 0.86873 (GADGET-4); snapshots differ by 1.8e-4 (density, L1) at t = 0.5 and 2e-2 (internal energy) at t = 2 |
+| `evrard_3d` | fails the energy criterion only | fails the energy criterion only | energies at t = 1.2: thermal 1.42279 / 1.42302, kinetic 0.09378 / 0.09338, potential -1.74765 / -1.74568; total energy changes by 0.3526 / 0.3535 of the initial potential energy (section 17, item 15); radial profiles of density, radial velocity and internal energy agree to 0.04 to 1 per cent (median over radius), up to 13 to 22 per cent at the shock front at t = 1.2 |
+
+The differences between the codes are those of the two gravity solvers (GADGET-4's tree and Ewald summation against
+AREPO's), which this port keeps (section 16, item 3): at t = 0 the potentials of the two codes differ by 0.9 per cent
+(rms over the cells), the size of the self-potential of a cell, which one code includes in the potential it writes and
+the other does not. Forces are not affected by that term.
+
+22.3 Further checks
+-------------------
+
+| Check | Result |
+|-------|--------|
+| SPH regression `G2-gassphere` (switch off, 4 ranks) | 16 of 16 snapshots bitwise identical |
+| plain `make`: 3D with PM, N-GenIC, `GENERATE_GAS_IN_ICS`, `ADAPTIVE_HYDRO_SOFTENING`, static mesh and all outputs; 3D with FMM, hierarchical gravity, HLLC and refinement | build |
+
+
+23. M7: refinement and derefinement
+===================================
+
+Done 2026-11-20.
+
+23.1 What was ported
+--------------------
+
+| AREPO file (`src/`) | GADGET-4 file (`src/`) | Content |
+|---------------------|------------------------|---------|
+| `mesh/refinement.c` | `mesh/refinement.cc` | driver, preparation (smallest neighbour volume), moving collisionless particles out of the way |
+| `mesh/criterion_refinement.c`, `criterion_derefinement.c` | same names, `.cc` | target-mass, Jeans and volume criteria |
+| `mesh/voronoi/voronoi_refinement.c` | `mesh/voronoi/voronoi_refinement.cc` | splitting a cell; the volumes of the two parts from an auxiliary mesh |
+| `mesh/voronoi/voronoi_derefinement.c` | `mesh/voronoi/voronoi_derefinement.cc` | dissolving a cell; its content goes to the neighbours in proportion to the volume they gain |
+| `domain/domain_rearrange.c` (dissolved cells) | `domain/domain.cc`, `domain_rearrange_particle_sequence()` | dissolved cells are removed at the next domain decomposition |
+| `init/init.c` (`ReferenceGasPartMass`, `TargetGasMass`; `calculate_maxid()`) | `mesh/mesh.cc`, `mesh/refinement.cc` | start-up of the refinement |
+| `ngbtree/ngbtree.c`: `ngb_update_rangebounds()`, `ngb_finish_rangebounds_update()` | `mesh/refinement.cc` | a new cell enlarges the bounding boxes of the tree nodes that contain it |
+
+Changes to existing GADGET-4 files (all behind `#ifdef VORONOI`): `All.MaxID` exists in refinement builds
+(`data/allvars.h`); `tree::treebuild()` keeps the size of the tree when it allocates it again (`tree/tree.cc`; before,
+it used `NumPart`, which bypassed the room for new cells and let new cells collide with tree nodes);
+`ngbtree::update_velocities()` skips cells dissolved in the same step (marked -1 in the list of active cells, as in
+AREPO; without this, ranks spun forever on the lock of a random node); `sim::run()` makes a domain decomposition when the
+refinement asks for one (section 16, item 18).
+
+23.2 Gate: `sedov_refine_3d`
+----------------------------
+
+AREPO's only examples with refinement form stars, which the tests of this port do not use, so the gate is a new test
+(`~/mm-reference/extra-examples/sedov_refine_3d/`, `examples/sedov_refine_3d/`): `sedov_3d` with
+`REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS` and the mass criteria, the target mass 0.6 times the initial cell
+mass (cells are split above 1.2 and merged below 0.3 initial cell masses). A first version with the target mass equal
+to the initial cell mass merged 72 cells and split none in GADGET-4; the factor was lowered before AREPO was run.
+
+| | AREPO | GADGET-4 |
+|---|---|---|
+| `check.py` (IDs unique, volumes and conservation to 1e-12, shock radius) | pass | pass |
+| number of cells at t = 0, 0.01, 0.02, 0.03, 0.04 | 32768, 32953, 33379, 33948, 34516 | 32768, 32952, 33396, 33950, 34554 |
+| cells per mass bin at t = 0.04 (in target masses: < 0.75, 0.75 to 1, 1 to 1.25, 1.25 to 1.5, 1.5 to 2, above 2) | 147, 1845, 2664, 839, 28856, 165 | 142, 1854, 2734, 828, 28841, 155 |
+| density maximum at t = 0.04 | 1.877 | 1.876 |
+| restart (interrupted at t = 0.021, resumed) | | all snapshots bitwise identical |
+| run time (8 ranks) | 48 s | 38 s |
+
+The derefinement decides with random numbers which of two neighbouring candidates is dissolved, so the two codes (and
+runs on different numbers of ranks) cannot agree cell by cell; the cell counts and the mass distributions agree to
+0.1 and a few per cent. A few cells stay above twice the target mass in both codes, because a cell is only split if it
+is round enough (`can_this_cell_be_split()`).
+
+23.3 Further checks
+-------------------
+
+| Check | Result |
+|-------|--------|
+| all tests of M3 to M5 with the M7 code | as before: `wave_1d`, `shocktube_double_1d`, `yee_2d`, `gresho_2d` pass and agree with AREPO to round-off; `sedov_3d` agrees to 5e-8 and fails the open criterion only (section 17, item 14) |
+| `sedov_3d` on 1, 4 and 8 ranks | agree to 4e-8 (the 8-rank run had hung at start-up before the fix of section 22.1) |
+| SPH regression `G2-gassphere` (switch off, 4 ranks) | 16 of 16 snapshots bitwise identical |
+| plain `make` | the 8 stock examples, the 8 mesh examples, and the option sets of section 22.3; 2D with refinement and without face-angle regularization |
+
+23.4 Points for the next milestones
+-----------------------------------
+
+- Refinement has run without gravity only; `JEANS_REFINEMENT` and refinement together with gravity are first
+  exercised in M8 (cosmological box).
+- `REFINEMENT_VOLUME_LIMIT` is built but has not run.
 

@@ -45,3 +45,9 @@ make -j 8 DIR=examples/shocktube_double_1d
 make -j 8 DIR=examples/yee_2d
 make -j 8 DIR=examples/gresho_2d
 make -j 8 DIR=examples/sedov_3d
+
+# Moving-mesh hydrodynamics with self-gravity (Evrard collapse, polytrope) and with refinement (point explosion);
+# see the README.md in each directory.
+make -j 8 DIR=examples/evrard_3d
+make -j 8 DIR=examples/polytrope_3d
+make -j 8 DIR=examples/sedov_refine_3d

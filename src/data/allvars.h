@@ -363,6 +363,10 @@ struct global_data_all_processes : public parameters
   MyIDType MaxID;
 #endif
 
+#if defined(VORONOI) && (defined(REFINEMENT_SPLIT_CELLS) || defined(REFINEMENT_MERGE_CELLS)) && !defined(STARFORMATION)
+  MyIDType MaxID; /*!< largest particle ID, for the IDs of cells created by refinement */
+#endif
+
 #ifdef REDUCE_FLUSH
   double FlushCpuTimeDiff;
   double FlushLast;

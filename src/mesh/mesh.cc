@@ -6,11 +6,11 @@
 
 /*! \file  mesh.cc
  *
- *  \brief start-up of the moving-mesh solver, and placeholders for the parts that are not ported yet
+ *  \brief start-up of the moving-mesh solver
  *
  *  This file is new in GADGET-4. Its start-up functions do for the cells what AREPO (public version, commit
  *  351aa81) does in begrun() (src/init/begrun.c), init() (src/init/init.c) and read_ic() (src/io/read_ic.c);
- *  the statements taken from there are marked. The placeholders at the end of the file stand for functions
+ *  the statements taken from there are marked.
  *  of AREPO that are not ported yet. Each of them moves into the GADGET-4 file named in
  *  documentation/moving_mesh_design.md, section 3.2, when it is ported.
  */
@@ -107,11 +107,6 @@ void voronoi::mesh_init(void)
   if(Tp->TotNumGas == 0)
     return;
 
-#if defined(SELFGRAVITY) || defined(EXTERNALGRAVITY)
-  Terminate("VORONOI: the simulation contains %lld gas cells, but the coupling of the cells to gravity is not ported yet.",
-            (long long)Tp->TotNumGas);
-#endif
-
   if(All.ComovingIntegrationOn)
     Terminate("VORONOI: the simulation contains %lld gas cells, but cells in comoving integrations have not been tested yet.",
               (long long)Tp->TotNumGas);
@@ -142,6 +137,40 @@ void voronoi::mesh_init(void)
 
   for(int i = 0; i < Tp->NumGas; i++)
     SphP[i].Utherm = std::max<double>(All.MinEgySpec, SphP[i].Utherm);
+
+#ifdef REFINEMENT
+  /* AREPO: init(), the global variables that depend on the mean cell mass (computed, as in AREPO, from the masses as
+   * they are read, i.e. before READ_MASS_AS_DENSITY_IN_INPUT converts them) */
+  {
+    long long num = 0, glob_num;
+    double mass = 0, glob_mass;
+
+    for(int i = 0; i < Tp->NumGas; i++)
+      if(P[i].getType() == 0)
+        {
+          num += 1;
+          mass += P[i].getMass();
+        }
+
+    MPI_Allreduce(&num, &glob_num, 1, MPI_LONG_LONG, MPI_SUM, D->Communicator);
+    MPI_Allreduce(&mass, &glob_mass, 1, MPI_DOUBLE, MPI_SUM, D->Communicator);
+
+    if(All.ReferenceGasPartMass == 0)
+      {
+        if(!All.ComovingIntegrationOn)
+          Terminate("In non-comoving runs, ReferenceGasPartMass must be set to a non-zero value");
+
+        All.ReferenceGasPartMass = glob_mass / glob_num;
+
+        D->mpi_printf("REFINEMENT: The mean cell mass, which is used as a reference, is %g\n", All.ReferenceGasPartMass);
+      }
+    else
+      D->mpi_printf("REFINEMENT: The given reference cell mass is %g\n", All.ReferenceGasPartMass);
+
+    All.TargetGasMass = All.TargetGasMassFactor * All.ReferenceGasPartMass;
+    D->mpi_printf("REFINEMENT: setting All.TargetGasMass=%g\n", All.TargetGasMass);
+  }
+#endif
 
   /* AREPO: init(), initialization of the cell properties. In AREPO the centre of mass is read from a snapshot if it
    * is stored there (RestartFlag == 2 sets it to the position only in the same way); here it always starts at the
@@ -294,11 +323,5 @@ void voronoi::not_ported_yet(const char *func)
   if(Tp->TotNumGas > 0)
     Terminate("VORONOI: %s() is not ported yet, but the simulation contains %lld gas cells", func, (long long)Tp->TotNumGas);
 }
-
-/* placeholders */
-
-#ifdef REFINEMENT
-void voronoi::do_derefinements_and_refinements(void) { not_ported_yet(__func__); }
-#endif
 
 #endif /* #ifdef VORONOI */

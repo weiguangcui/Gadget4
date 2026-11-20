@@ -63,7 +63,7 @@ examples, `DIR` may be any directory that holds a `Config.sh` (the build goes to
 | `arepo-351aa81/arepo/run/examples/<test>/` | AREPO reference run of each example (snapshots, logs) |
 | `arepo-351aa81/results.json` | pass/fail and timings of the AREPO reference runs |
 | `run_arepo_examples.py` | driver: `create.py` → `make` → run → `check.py` for AREPO; `--check-only` re-checks |
-| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; `shocktube_double_1d`: M3 replacement test; `sedov_3d`: M5 replacement test) |
+| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; `shocktube_double_1d`: M3 replacement test; `sedov_3d`: M5 replacement test; `evrard_3d`, `polytrope_3d`: M6; `sedov_refine_3d`: M7) |
 | `gadget4-runs/<test>/` | GADGET-4 runs of the tests (`run_gadget4_examples.py`), with `results.json` |
 | `music-src/` | MUSIC and the zoom ICs made with it by the user (the AI may not compile or run MUSIC) |
 | `gadget4-example-ics/` | IC package of the GADGET-4 examples |
@@ -111,3 +111,6 @@ Things that cost time before:
 - Mesh arrays are movable `Mem` blocks: no fixed block may be allocated while one of them has to grow
   (`generic_comm` allocates fixed blocks).
 - `mpiexec` logs start with lines of `btl_tcp` warnings; use `grep -a` on logs.
+- AREPO with `SELFGRAVITY` shifts the box randomly and writes a wrong `CenterOfMass`: compare gravity runs with AREPO
+  run as `run_variant_both.py --arepo-only <test> norand DO_NOT_RANDOMIZE_DOMAINCENTER`.
+- `pkill -f "Gadget4 param.txt"` kills the shell that runs it (the pattern is in its command line): use `pkill -x Gadget4`.

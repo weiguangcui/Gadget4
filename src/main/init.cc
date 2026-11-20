@@ -708,6 +708,11 @@ void sim::setup_smoothinglengths(void)
       GravTree.treeallocate(Sp.NumPart, &Sp, &Domain);
       GravTree.treebuild(Sp.TimeBinsGravity.NActiveParticles, Sp.TimeBinsGravity.ActiveParticleList);
 
+      /* The top-level nodes are shared by the ranks of a node and are finished by one of them at the end of the tree
+       * construction. The loop below reads them without any MPI call in between, so we wait here until all ranks are
+       * done. (Without this, a rank was once found walking up the tree forever.) */
+      MPI_Barrier(Communicator);
+
       for(int i = 0; i < Sp.NumGas; i++)
         {
           int no = GravTree.Father[i];
@@ -716,7 +721,7 @@ void sim::setup_smoothinglengths(void)
             {
               int p = GravTree.get_nodep(no)->father;
 
-              if(p < 0)
+              if(p < GravTree.MaxPart) /* the root node has no father */
                 break;
 
               no = p;

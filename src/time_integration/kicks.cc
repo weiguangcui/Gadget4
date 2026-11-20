@@ -31,6 +31,44 @@
 #include "../time_integration/driftfac.h"
 #include "../time_integration/timestep.h"
 
+#ifdef VORONOI
+/*! \brief Applies a gravity kick to a particle or cell.
+ *
+ *  Ported from AREPO (public version, commit 351aa81), kick_particle() in src/time_integration/do_gravity_hydro.c.
+ *  For a cell, the momentum and the total energy are updated together with the velocity.
+ *
+ *  \param[in] i Index of particle in P and SphP arrays.
+ *  \param[in] dt_gravkick Timestep of gravity kick operation.
+ *  \param[in] Grav Gravitational acceleration of particle.
+ */
+template <typename T_acc> /* (GADGET-4 stores GravAccel and GravPM in different types) */
+static inline void kick_particle(simparticles &Sp, int i, double dt_gravkick, T_acc &Grav)
+{
+  particle_data *P        = Sp.P;
+  sph_particle_data *SphP = Sp.SphP;
+
+  double dvel[3];
+  if(P[i].getType() == 0)
+    {
+      SphP[i].Energy -=
+          0.5 * P[i].getMass() * (P[i].Vel[0] * P[i].Vel[0] + P[i].Vel[1] * P[i].Vel[1] + P[i].Vel[2] * P[i].Vel[2]);
+      for(int j = 0; j < 3; j++) /* do the kick for gas cells */
+        {
+          dvel[j] = Grav[j] * dt_gravkick;
+          P[i].Vel[j] += dvel[j];
+          SphP[i].Momentum[j] += P[i].getMass() * dvel[j];
+        }
+      SphP[i].Energy +=
+          0.5 * P[i].getMass() * (P[i].Vel[0] * P[i].Vel[0] + P[i].Vel[1] * P[i].Vel[1] + P[i].Vel[2] * P[i].Vel[2]);
+    }
+  else
+    {
+      for(int j = 0; j < 3; j++) /* do the kick, only collisionless particles */
+        P[i].Vel[j] += Grav[j] * dt_gravkick;
+    }
+}
+#endif
+
 /*! \brief performs the first half step kick operator for the gravity
  *
  * This function applies a half step kick similar to do_gravity_step_second_half().
@@ -62,11 +100,16 @@ void sim::find_timesteps_and_do_gravity_step_first_half(void)
       else
         dt_gravkick = (tend - tstart) * All.Timebase_interval;
 
+#ifdef VORONOI
+      for(int i = 0; i < Sp.NumPart; i++)
+        kick_particle(Sp, i, dt_gravkick, Sp.P[i].GravPM);
+#else
       for(int i = 0; i < Sp.NumPart; i++)
         {
           for(int j = 0; j < 3; j++)
             Sp.P[i].Vel[j] += Sp.P[i].GravPM[j] * dt_gravkick;
         }
+#endif
     }
 #endif
 
@@ -213,8 +256,12 @@ void sim::find_timesteps_and_do_gravity_step_first_half(void)
             {
               int target = Sp.TimeBinsGravity.ActiveParticleList[i];
 
+#ifdef VORONOI
+              kick_particle(Sp, target, dt_gravkick, Sp.P[target].GravAccel);
+#else
               for(int j = 0; j < 3; j++)
                 Sp.P[target].Vel[j] += Sp.P[target].GravAccel[j] * dt_gravkick;
+#endif
             }
         }
 
@@ -236,6 +283,17 @@ void sim::find_timesteps_and_do_gravity_step_first_half(void)
 
       Sp.timebins_get_bin_and_do_validity_checks(ti_step, &timebin, Sp.P[target].TimeBinGrav);
 
+#ifdef VORONOI
+      /* as in AREPO: without hierarchical gravity, a cell is kicked by gravity on its hydrodynamical timestep
+       * (the hydrodynamical timesteps were determined before, sim::run()) */
+      if(Sp.P[target].getType() == 0)
+        {
+          int bin_hydro = Sp.P[target].getTimeBinHydro();
+          if(bin_hydro < timebin)
+            timebin = bin_hydro;
+        }
+#endif
+
       ti_step = timebin ? (((integertime)1) << timebin) : 0;
 
       Sp.TimeBinsGravity.timebin_move_particle(target, Sp.P[target].TimeBinGrav, timebin);
@@ -255,8 +313,12 @@ void sim::find_timesteps_and_do_gravity_step_first_half(void)
       else
         dt_gravkick = (tend - tstart) * All.Timebase_interval;
 
+#ifdef VORONOI
+      kick_particle(Sp, target, dt_gravkick, Sp.P[target].GravAccel);
+#else
       for(int j = 0; j < 3; j++)
         Sp.P[target].Vel[j] += Sp.P[target].GravAccel[j] * dt_gravkick;
+#endif
     }
 
 #endif
@@ -351,8 +413,12 @@ void sim::do_gravity_step_second_half(void)
                 {
                   int target = Sp.TimeBinsGravity.ActiveParticleList[i];
 
+#ifdef VORONOI
+                  kick_particle(Sp, target, dt_gravkick, Sp.P[target].GravAccel);
+#else
                   for(int j = 0; j < 3; j++)
                     Sp.P[target].Vel[j] += Sp.P[target].GravAccel[j] * dt_gravkick;
+#endif
 
                   if(Sp.P[target].getType() == 0 && All.HighestOccupiedGravTimeBin == timebin)
                     {
@@ -397,8 +463,12 @@ void sim::do_gravity_step_second_half(void)
           else
             dt_gravkick = (tend - tstart) * All.Timebase_interval;
 
+#ifdef VORONOI
+          kick_particle(Sp, target, dt_gravkick, Sp.P[target].GravAccel);
+#else
           for(int j = 0; j < 3; j++)
             Sp.P[target].Vel[j] += Sp.P[target].GravAccel[j] * dt_gravkick;
+#endif
 
           if(Sp.P[target].getType() == 0)
             {
@@ -428,9 +498,14 @@ void sim::do_gravity_step_second_half(void)
       else
         dt_gravkick = (tend - tstart) * All.Timebase_interval;
 
+#ifdef VORONOI
+      for(int i = 0; i < Sp.NumPart; i++)
+        kick_particle(Sp, i, dt_gravkick, Sp.P[i].GravPM);
+#else
       for(int i = 0; i < Sp.NumPart; i++)
         for(int j = 0; j < 3; j++)
           Sp.P[i].Vel[j] += Sp.P[i].GravPM[j] * dt_gravkick;
+#endif
 
       for(int i = 0; i < Sp.NumGas; i++)
         if(Sp.P[i].getType() == 0)

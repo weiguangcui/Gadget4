@@ -1240,11 +1240,7 @@ signal speed, and `DesNumNgb` and `MaxNumNgbDeviation` are only used
 for a first guess of the search radius when the first mesh is
 constructed.
 
-**Status: work in progress.** The parameters of the mesh motion and of
-the start-up are in use; those of the refinement are registered and
-must be present in the parameter file, but the refinement is not ported
-yet (see the section on moving-mesh hydrodynamics in the description of
-the compile-time options).
+All parameters of this section are in use.
 
 -------
 

@@ -110,8 +110,16 @@ void sim::run(void)
       set_non_standard_physics_for_current_time();
 
       /* for sufficiently large steps, carry out a new domain decomposition */
+#if defined(VORONOI) && defined(REFINEMENT)
+      /* (the refinement asks for one if it has used up most of the free particle storage) */
+      if(All.HighestActiveTimeBin >= All.SmallestTimeBinWithDomainDecomposition || NgbTree.NeedDomainDecomposition)
+#else
       if(All.HighestActiveTimeBin >= All.SmallestTimeBinWithDomainDecomposition)
+#endif
         {
+#if defined(VORONOI) && defined(REFINEMENT)
+          NgbTree.NeedDomainDecomposition = 0;
+#endif
 #if defined(VORONOI) && defined(VORONOI_STATIC_MESH)
           /* the domain decomposition changes the storage order of the cells: the static mesh is constructed anew below */
           if(NgbTree.MeshExists)
@@ -205,6 +213,17 @@ void sim::run(void)
           break;
         }
 
+#ifdef VORONOI
+      /* For cells the order is AREPO's: the hydrodynamical timesteps are determined first, from the velocities before the
+       * gravity kick; then the gravity timesteps (which, without hierarchical gravity, are not larger than the
+       * hydrodynamical ones for cells) and the gravity kick; finally the hydrodynamical step is made to fit into the
+       * gravity step. */
+      find_hydro_timesteps();
+
+      find_timesteps_and_do_gravity_step_first_half();
+
+      Sp.update_timesteps_from_gravity();
+#else
       /* kicks particles by half a gravity step */
       find_timesteps_and_do_gravity_step_first_half();
 
@@ -215,6 +234,7 @@ void sim::run(void)
       /* Find new hydro timesteps. This will not change the set of active hydro particles at this synchronization point,
        * but it can change how they are distributed over timebins. */
       find_hydro_timesteps();
+#endif
 
       /* compute hydro-forces and apply momentum changes to interacting particle pairs for first half-steps */
       do_hydro_step_first_half();

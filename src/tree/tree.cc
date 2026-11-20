@@ -81,10 +81,18 @@ int tree<node, partset, point_data, foreign_point_data>::treebuild(int ninsert, 
       if(flag < 0)
         {
           /* tree construction was not successful and needs to be repeated */
+#ifdef VORONOI
+          /* keep the size of the tree, which for the cells may include room for new cells (mesh/mesh.h) */
+          int maxpart_saved = MaxPart;
+#endif
           treefree();
           All.TreeAllocFactor *= 1.15;
           // D->mpi_printf("TREE: Increasing TreeAllocFactor, new value=%g\n", All.TreeAllocFactor);
+#ifdef VORONOI
+          treeallocate(maxpart_saved, Tp, D);
+#else
           treeallocate(Tp->NumPart, Tp, D);
+#endif
         }
       else
         {
@@ -99,11 +107,19 @@ int tree<node, partset, point_data, foreign_point_data>::treebuild(int ninsert, 
 
               if(newvalue < oldvalue)
                 {
+#ifdef VORONOI
+                  /* keep the size of the tree, which for the cells may include room for new cells (mesh/mesh.h) */
+                  int maxpart_saved = MaxPart;
+#endif
                   treefree();
 
                   All.TreeAllocFactor = newvalue;
                   flag                = -1;
+#ifdef VORONOI
+                  treeallocate(maxpart_saved, Tp, D);
+#else
                   treeallocate(Tp->NumPart, Tp, D);
+#endif
                 }
             }
         }
