@@ -38,6 +38,7 @@ OPTION_MAP = {
     "NGB_TREE_DOUBLEPRECISION": None,
     "PROCESS_TIMES_OF_OUTPUTLIST": None,
     "VORONOI_DYNAMIC_UPDATE": None,
+    "DO_NOT_RANDOMIZE_DOMAINCENTER": None,  # GADGET-4 never shifts the box under VORONOI (design document, section 16)
 }
 
 # AREPO options that GADGET-4 cannot reproduce (design document, sections 11 and 16)

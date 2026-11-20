@@ -13,15 +13,15 @@ mapping of AREPO's files and variables to GADGET-4, and all
 intentional deviations from AREPO are described in
 `documentation/moving_mesh_design.md`.
 
-**Status (milestones M4 to M7).** The finite-volume solver (exact and
+**Status (milestones M4 to M8).** The finite-volume solver (exact and
 HLLC Riemann solvers, slope-limited linear reconstruction, the two flux
 half-steps per step of Pakmor et al. 2016, motion and regularization
 of the mesh), the construction of the mesh in 1D, 2D and 3D on any
 number of MPI ranks, local timesteps and the tree-based timestep
-criterion, the coupling of the cells to self-gravity, and refinement
-and derefinement are ported and tested against AREPO. Comoving
-integration follows in the next milestone; until then a cosmological
-run with gas stops at start-up.
+criterion, the coupling of the cells to self-gravity, refinement and
+derefinement, and comoving integration are ported and tested against
+AREPO. Cooling, star formation and the analysis modules (FoF, SUBFIND,
+light-cones) are not yet available for gas cells.
 
 
 Usage                                                      {#mm_usage}
@@ -37,7 +37,7 @@ Snapshots contain the same fields as AREPO's, with AREPO's dataset
 names (`CenterOfMass`, `Volume`, `PressureGradient`, ...).
 
 At present, gas in a periodic box can be simulated, with or without
-self-gravity: in 3D, in 2D (`TWODIMS`) and in 1D (`ONEDIMS`; on one MPI
+self-gravity and in static or comoving coordinates: in 3D, in 2D (`TWODIMS`) and in 1D (`ONEDIMS`; on one MPI
 rank and with `FORCE_EQUAL_TIMESTEPS`, as in AREPO's 1D examples).
 Cells may have individual timesteps; `TREE_BASED_TIMESTEPS` adds
 AREPO's non-local timestep criterion, which all of AREPO's 2D and 3D
@@ -65,7 +65,8 @@ are not ported), `examples/yee_2d` and `examples/gresho_2d` (AREPO's
 two vortex tests), `examples/sedov_3d` (a point explosion in a
 periodic box, which replaces AREPO's `noh_3d` for the same reason),
 `examples/evrard_3d` and `examples/polytrope_3d` (self-gravity) and
-`examples/sedov_refine_3d` (refinement and derefinement).
+`examples/sedov_refine_3d` (refinement and derefinement) and
+`examples/zeldovich_3d` (a Zel'dovich pancake in comoving coordinates).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 
@@ -134,6 +135,19 @@ run gives bitwise identical snapshots.
 
 ![gravity and refinement](../../documentation/img/moving_mesh_gravity_refinement.png)
 
+**Comoving integration (`zeldovich_3d`).** A plane-wave perturbation of
+cold gas in an Einstein-de Sitter universe collapses into a pancake.
+Before the caustic the cells follow the analytic growth to 0.3 per
+cent, and density and velocity agree with the analytic solution to
+3.6 and 2.2 per cent (L1) at half the caustic amplitude, in both codes
+alike. Closer to the caustic (80 per cent of the amplitude) both codes
+heat the gas in the core of the pancake to about 3e6 K, where the cold
+solution stays below 1 K; the core is then 7 per cent too dense. Godunov
+schemes are known to heat cold supersonic flows, and public AREPO has
+no remedy. A cosmological box with gas generated from N-GenIC dark
+matter, with refinement and derefinement, runs and restarts bitwise
+identically.
+
 AREPO shifts the whole box by a random vector at every domain
 decomposition when self-gravity is on, and then writes a wrong
 `CenterOfMass` field; it is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` for
@@ -153,8 +167,8 @@ Limitations                                                {#mm_limits}
 
 - The 1D mesh runs on one MPI rank and needs `FORCE_EQUAL_TIMESTEPS`,
   as in AREPO.
-- No comoving integration and no cooling or star formation for gas
-  cells yet.
+- No cooling or star formation for gas cells yet; no FoF, SUBFIND or
+  light-cones with `VORONOI`.
 - Refinement and derefinement work in 2D and 3D only (as in AREPO).
 - Not ported, by decision: reflective and inflow/outflow boundaries
   (AREPO's `REFLECTIVE_X/Y/Z`); mesh runs are always periodic.

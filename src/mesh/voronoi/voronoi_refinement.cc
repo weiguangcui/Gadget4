@@ -33,7 +33,8 @@
  *   and the bounding boxes of the nodes are updated with ngb_update_rangebounds() (mesh/refinement.cc).
  * - The particle storage is not enlarged here (AREPO: domain_resize_storage()), because the tree and the mesh are
  *   allocated behind it. GADGET-4 keeps at least 20 per cent of free space after every domain decomposition; if less
- *   than half of that is left after a refinement step, a domain decomposition is requested for the next step.
+ *   than half of that is left after a refinement step, a domain decomposition is requested for the next step. If the
+ *   cells that want to be split do not fit, as many as fit are split, and the others at their next active step.
  * - The position of the new mesh-generating point is set in GADGET-4's integer coordinates.
  * - New IDs are taken from All.MaxID, as in GADGET-4's star formation.
  * - Left out: the branches of AREPO's MHD, MAXSCALARS, USE_SFR, REFINEMENT_HIGH_RES_GAS, VERBOSE and
@@ -153,20 +154,36 @@ int voronoi::do_refinements(void)
   MPI_Allreduce(&count, &countall, 1, MPI_INT, MPI_SUM, D->Communicator);
   D->mpi_printf("REFINE: want to refine %d cells\n", countall);
 
+  /* GADGET-4: the particle storage cannot be enlarged while the tree and the mesh exist (see the file header). If not all
+   * cells fit, as many as fit are split now (in the order of the list of active cells), the others at their next active
+   * step, and a domain decomposition, which enlarges the storage, is requested for the next step (AREPO: the storage is
+   * enlarged here with domain_resize_storage()). */
+  int count_limit = std::min<int>(Tp->MaxPart - Tp->NumPart, Tp->MaxPartSph - Tp->NumGas) - 1;
+  if(count_limit < 0)
+    count_limit = 0;
+
+  int deferred = 0, deferred_all;
+  if(count > count_limit)
+    {
+      deferred = count - count_limit;
+      count    = count_limit;
+    }
+
+  MPI_Allreduce(&deferred, &deferred_all, 1, MPI_INT, MPI_SUM, D->Communicator);
+  if(deferred_all)
+    {
+      MPI_Allreduce(&count, &countall, 1, MPI_INT, MPI_SUM, D->Communicator);
+      D->mpi_printf("REFINE: not enough free storage: %d cells are refined now, %d later\n", countall, deferred_all);
+      NeedDomainDecomposition = 1;
+    }
+
+  int count_allowed = count;
+
   if(countall)
     {
       int nchanged       = 0;
       int *nodelist      = (int *)Mem.mymalloc_movable(&nodelist, "nodelist", D->NTopleaves * sizeof(int));
       char *flag_changed = (char *)Mem.mymalloc_movable_clear(&flag_changed, "flag_changed", D->NTopnodes * sizeof(char));
-
-      /* GADGET-4: the storage cannot be enlarged here (see the file header) */
-      if(Tp->NumPart + count >= Tp->MaxPart)
-        Terminate("On Task=%d with NumPart=%d we try to produce %d cells. Sorry, no space left...(MaxPart=%d)\n", D->ThisTask,
-                  Tp->NumPart, count, Tp->MaxPart);
-
-      if(Tp->NumGas + count >= Tp->MaxPartSph)
-        Terminate("On Task=%d with NumGas=%d we try to produce %d cells. Sorry, no space left...(MaxPartSph=%d)\n", D->ThisTask,
-                  Tp->NumGas, count, Tp->MaxPartSph);
 
       if(All.MaxID == 0) /* MaxID not calculated yet */
         calculate_maxid();
@@ -218,7 +235,7 @@ int voronoi::do_refinements(void)
           if(i < 0)
             continue;
 
-          if(should_this_cell_be_split(i))
+          if(count < count_allowed && should_this_cell_be_split(i))
             {
               int addToGravList = Tp->TimeBinSynchronized[P[i].TimeBinGrav];
               if(Tp->NumPart > Tp->NumGas)

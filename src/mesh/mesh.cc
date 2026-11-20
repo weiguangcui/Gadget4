@@ -32,6 +32,7 @@
 #include "../domain/domain.h"
 #include "../main/main.h"
 #include "../mesh/mesh.h"
+#include "../mpi_utils/mpi_utils.h"
 #include "../system/system.h"
 
 /*! \brief Sets up what the mesh solver needs independently of the initial conditions.
@@ -104,12 +105,19 @@ void voronoi::mesh_init(void)
   D->mpi_printf("VORONOI: moving-mesh hydrodynamics in %dD, exact geometric predicates use GMP %s\n", DIMS, gmp_version);
 #endif
 
+  /* GADGET-4: the global number of cells is counted anew. (With GENERATE_GAS_IN_ICS, upstream GADGET-4 counts the generated
+   * gas twice, once in advance when the initial conditions are read or made and once when the gas is generated.) */
+  long long totnumgas;
+  sumup_large_ints(1, &Tp->NumGas, &totnumgas, D->Communicator);
+  if(totnumgas != Tp->TotNumGas)
+    {
+      D->mpi_printf("VORONOI: the global number of gas cells was given as %lld, but is %lld; corrected\n", (long long)Tp->TotNumGas,
+                    totnumgas);
+      Tp->TotNumGas = totnumgas;
+    }
+
   if(Tp->TotNumGas == 0)
     return;
-
-  if(All.ComovingIntegrationOn)
-    Terminate("VORONOI: the simulation contains %lld gas cells, but cells in comoving integrations have not been tested yet.",
-              (long long)Tp->TotNumGas);
 
   mesh_prepare();
 

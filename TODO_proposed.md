@@ -237,7 +237,8 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - Gate: the cell-count history and the cell-mass distribution match AREPO's.
   - Gate: IDs stay unique.
   - Gate: restarting mid-run gives the same result as an uninterrupted run.
-- [ ] **M8 Cosmology.**
+- [x] **M8 Cosmology.** Done 2026-11-20, except for one open question on the density criterion of the Zel'dovich test
+  (progress log; design document, section 17, item 16, and section 24).
   - Gate: a Zel'dovich pancake matches the analytic solution.
   - Not a gate: `cosmo_zoom_adiabatic_3d` (AREPO's `cosmo_zoom_gravity_only_3d` with adiabatic gas added).
     The user runs it for both codes on a larger server after the full implementation (decided 2026-11-10).
@@ -658,4 +659,21 @@ snapshots bitwise identical. All configurations build with plain `make`.
   Options: compare with AREPO instead of the absolute criterion, change the test, or (later) port a conservative coupling
   as a deviation. Checker unchanged.
 - `sedov_3d`: the density-maximum criterion (2) is not reached by either code (1.85); see the M5 entry.
+
+### 2026-11-20: M8 Cosmology
+
+Details: design document, section 24.
+
+- Comoving integration needed no new solver code (the comoving terms came with M3 to M7); the start-up stop is gone,
+  cells are counted anew at start-up (upstream GADGET-4 counts gas made by `GENERATE_GAS_IN_ICS` twice), and refinement
+  no longer stops when the free storage is too small for all cells that want to be split.
+- New test `zeldovich_3d` (gas-only pancake, Einstein-de Sitter, 32^3 cells, z = 50 to 0), also as `examples/`. The
+  Lagrangian grid needs random offsets of 1e-3 cell sizes: on an exact lattice the mesh construction is ten times
+  slower (degenerate geometric tests).
+- Gate: at half the caustic amplitude both codes match the analytic solution (density 3.6, velocity 2.2 per cent, L1);
+  at 80 per cent the density error is 12 per cent in both codes (tolerance 5 per cent), caused by spurious heating of the
+  pancake core to 3e6 K, which public AREPO has no remedy for. The cells follow the analytic growth to 0.3 per cent; the
+  codes agree to 0.3 per cent. **Decision needed** (design document, section 17, item 16).
+- Further: a cosmological box with gas from N-GenIC (`GENERATE_GAS_IN_ICS`) with refinement runs to z = 3; restart
+  bitwise identical.
 

@@ -5,8 +5,7 @@ Status: **reviewed by the user on 2026-11-10 (milestone M1)**; decisions are lis
 The skeleton of milestone M2 exists (section 19): the switch, the cell structure, the solver class,
 the options and parameters. Milestone M3 (section 20) ported the finite-volume solver and the 1D mesh,
 milestones M4 and M5 (section 21) the 2D/3D mesh and its hydrodynamics with local timesteps, M6 (section 22) the
-coupling to gravity and M7 (section 23) refinement and derefinement. Comoving integration for cells is not ported
-yet.
+coupling to gravity, M7 (section 23) refinement and derefinement, and M8 (section 24) comoving integration.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -122,9 +121,9 @@ Further checks added in M2 (`data/constants.h`):
   an option would be accepted and silently ignored. Since M7: refinement is not available in 1D (as in
   AREPO), and `JEANS_REFINEMENT` requires `SELFGRAVITY`.
 - Parts that exist in the build but not yet for gas stop the run instead: with gas in the initial
-  conditions, `mesh_init()` stops the run with comoving integration (M8). (Until M4 it also stopped the run
-  in 2D and 3D, until M6 with gravity; until M7 the placeholder of the refinement stopped it at the first
-  refinement step.)
+  conditions, `mesh_init()` stopped the run in 2D and 3D until M4, with gravity until M6 and with comoving
+  integration until M8; until M7 the placeholder of the refinement stopped it at the first refinement step.
+  No such stop is left.
 - Added in M3: `ONEDIMS` requires `FORCE_EQUAL_TIMESTEPS` (section 20); `ISOTHERM_EQS` and the stretched
   boxes (`LONG_X_BITS` etc.) are not available yet.
 - Temporary: `VORONOI` cannot be combined with `LIGHTCONE` (until M10), `FOF`/`SUBFIND` (M10),
@@ -844,7 +843,7 @@ footprint. The measured footprint is reported in M4 and M12.
 | 15 | First search radius of a cell from a tree estimate, without AREPO's density loop (section 6.2, M4) | the loop only saves search iterations in the first mesh | none |
 | 16 | `OUTPUT_CSND` works without `TREE_BASED_TIMESTEPS`; `OUTPUT_CURLVEL` takes the curl computed with the gradients (AREPO: when the snapshot is written); `voronoi_utils.c`, `write_voronoi_mesh()` and `utils/predicates.c` are not ported (M3 to M5) | not needed by the solver | none |
 | 17 | No random displacement of the box at domain decompositions. AREPO shifts all positions by a random vector at every domain decomposition when `SELFGRAVITY` is on in 3D (`do_box_wrapping()`, unless `DO_NOT_RANDOMIZE_DOMAINCENTER`); GADGET-4's equivalent, `RANDOMIZE_DOMAINCENTER`, cannot be combined with `VORONOI` (section 3.1) (M6) | cell centres of mass and the mesh would have to follow the shift | gravity tree errors are not decorrelated between steps. For comparisons AREPO is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` (section 22) |
-| 18 | Refinement: new cells are inserted into GADGET-4's neighbour tree, which is allocated for `MaxPartSph` cells; the particle storage is not enlarged during the refinement step (AREPO: `domain_resize_storage()`), but a domain decomposition is requested for the next step when less than 10 per cent of it is free; the scratch arrays `trilist` and `volume` of the derefinement are movable blocks (M7) | GADGET-4's tree numbers its nodes after the particles; the storage lies in front of the tree and the mesh in memory | none, unless a step refines more than 10 per cent of the cells on a rank (the run then stops with a message) |
+| 18 | Refinement: new cells are inserted into GADGET-4's neighbour tree, which is allocated for `MaxPartSph` cells; the particle storage is not enlarged during the refinement step (AREPO: `domain_resize_storage()`), but a domain decomposition is requested for the next step when less than 10 per cent of it is free; the scratch arrays `trilist` and `volume` of the derefinement are movable blocks (M7) | GADGET-4's tree numbers its nodes after the particles; the storage lies in front of the tree and the mesh in memory | none, unless the cells that want to be split in one step do not fit into the free storage: then as many as fit are split, the others at their next active step (M8) |
 
 
 17. Decisions
@@ -894,6 +893,15 @@ Open, for the user (found in M5 to M7):
     accept this as a property of the method and change the criterion to a comparison with AREPO; or make the test
     less demanding (e.g. no background cells, or a weaker collapse); or port a conservative coupling later, which would
     be a deviation from AREPO. The checker is unchanged; both codes fail this one criterion and pass the others.
+
+16. `zeldovich_3d` checker (M8 gate): before the caustic, the L1 error of the density must be below 0.05. Both codes
+    meet it at a = 0.251 (0.0355 / 0.0356) and miss it at a = 0.398 (0.120 / 0.119), with identical behaviour: the gas in
+    the core of the pancake is heated to about 3e6 K (u = 2.7e4 (km/s)^2, against less than 1 K in the cold solution),
+    its pressure moves mass out of the core region (the core cells gain 19 per cent mass), and the core is 7 per cent too
+    dense. The error does not decrease with resolution (16^3: 0.10), while the positions follow the analytic growth to
+    0.3 per cent. Godunov schemes are known to heat cold supersonic flows; public AREPO has no remedy (no entropy switch).
+    Options: accept the method's behaviour and compare with AREPO only at this time; check only the earlier output; or
+    port an entropy switch for cold flows later (a deviation). The checker is unchanged.
 
 18. M0 results
 ==============
@@ -1317,4 +1325,58 @@ is round enough (`can_this_cell_be_split()`).
 - Refinement has run without gravity only; `JEANS_REFINEMENT` and refinement together with gravity are first
   exercised in M8 (cosmological box).
 - `REFINEMENT_VOLUME_LIMIT` is built but has not run.
+
+
+24. M8: comoving integration
+============================
+
+Done 2026-11-20.
+
+24.1 What changed
+-----------------
+
+The comoving terms of AREPO's solver were ported with the solver (M3 to M7) and are unchanged. `mesh_init()` no longer
+stops cosmological runs with gas. It now counts the cells anew at start-up: with `GENERATE_GAS_IN_ICS`, upstream
+GADGET-4 counts the generated gas twice (in advance, when the initial conditions are read or made by N-GenIC, and again
+when the gas is generated); the wrong count was only used in tests for "any gas". `tools/arepo_to_gadget4.py` drops
+AREPO's `DO_NOT_RANDOMIZE_DOMAINCENTER` (GADGET-4 never shifts the box under `VORONOI`), so that test definitions can
+carry it for AREPO. Refinement now splits as many cells as fit into the free storage and leaves the others for their
+next active step (section 16, item 18), instead of stopping the run.
+
+24.2 Gate: `zeldovich_3d`
+-------------------------
+
+New test (`~/mm-reference/extra-examples/zeldovich_3d/`, `examples/zeldovich_3d/`): a gas-only Zel'dovich pancake in an
+Einstein-de Sitter universe, box 64 Mpc/h, 32^3 cells, caustic at z = 1, from z = 50 to 0, TreePM gravity; outputs at
+a = 0.251, 0.398 (amplitudes 0.50 and 0.80 of the caustic) and 1. The Lagrangian grid carries random offsets of 1e-3 cell
+sizes: on the exact lattice (which y and z keep for ever in this test) nearly every in-sphere test of the Delaunay
+construction is degenerate and needs GMP arithmetic, which made the mesh construction about ten times slower (a first
+run did not reach the first output in 30 minutes).
+
+| | AREPO | GADGET-4 |
+|---|---|---|
+| L1 error density / x-velocity at a = 0.251 | 0.0356 / 0.0216 | 0.0355 / 0.0225 |
+| L1 error density / x-velocity at a = 0.398 | 0.119 / 0.030 | 0.120 / 0.032 (density above the tolerance in both, section 17, item 16) |
+| growth amplitude from the displacements of the cells at a = 0.251 / 0.398, relative to the analytic one | 1.0009 / 1.0023 | 1.0015 / 1.0030 |
+| largest density at a = 1 (after the caustic), in units of the mean | 54.9 | 58.3 |
+| run time (8 ranks) | 183 s | 242 s |
+
+Snapshots of the two codes differ by 9e-4 (density, L1) at a = 0.251, 2.7e-3 at a = 0.398 and 9 per cent at a = 1
+(after the caustic, in the shocked pancake).
+
+24.3 Further checks
+-------------------
+
+| Check | Result |
+|-------|--------|
+| cosmological box with gas made by `GENERATE_GAS_IN_ICS` from N-GenIC (32^3 dark matter and 32^3 cells, 50 Mpc/h, TreePM, z = 63 to 3, 8 ranks, 6 minutes) | runs; gas mass conserved exactly; IDs of cells and dark matter unique and disjoint; density contrast 65 at z = 3 |
+| the same with mass-based refinement and derefinement | 51 cells split, 137 merged, IDs unique, gas mass conserved exactly |
+| restart of that run (interrupted at z = 6.9) | all later snapshots bitwise identical |
+| `zeldovich_3d` at 16^3 cells | growth amplitude 1.007 / 1.011, density L1 0.044 / 0.10, velocity L1 0.046 / 0.042 |
+
+24.4 Points for the next milestones
+-----------------------------------
+
+- The zoom test with adiabatic gas (`cosmo_zoom_adiabatic_3d`) is the user's (plan, M8); it needs
+  `REFINEMENT_HIGH_RES_GAS`, which is not ported (plan, D2: later or undecided).
 

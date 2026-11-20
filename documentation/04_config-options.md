@@ -744,11 +744,10 @@ timesteps and the tree-based timestep criterion, the coupling of the
 cells to self-gravity (tree, PM, FMM, hierarchical time integration,
 adaptive gravitational softening), and refinement and derefinement of
 cells. Simulations with gas in a periodic box can therefore be run in
-any dimension, in 2D and 3D on any number of MPI ranks (the 1D mesh
-runs on one rank and needs `FORCE_EQUAL_TIMESTEPS`, and refinement
-works in 2D and 3D only, as in AREPO). Comoving integration is not
-ported yet: a code built with `VORONOI` stops at start-up if a
-cosmological simulation contains gas.
+any dimension, in 2D and 3D on any number of MPI ranks, in static and
+in comoving coordinates (the 1D mesh runs on one rank and needs
+`FORCE_EQUAL_TIMESTEPS`, and refinement works in 2D and 3D only, as in
+AREPO).
 The entries below describe the intended behaviour.
 
 The script `tools/arepo_to_gadget4.py` translates the `Config.sh` and

@@ -51,3 +51,6 @@ make -j 8 DIR=examples/sedov_3d
 make -j 8 DIR=examples/evrard_3d
 make -j 8 DIR=examples/polytrope_3d
 make -j 8 DIR=examples/sedov_refine_3d
+
+# Moving-mesh hydrodynamics in comoving coordinates: Zel'dovich pancake; see its README.md.
+make -j 8 DIR=examples/zeldovich_3d

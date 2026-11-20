@@ -33,8 +33,9 @@ Moving-mesh hydrodynamics (work in progress)
 On the branch `moving-mesh`, AREPO's moving Voronoi-mesh hydrodynamics is
 being ported to GADGET-4 as a compile-time alternative to SPH (option
 `VORONOI`). At present gas in a periodic box can be simulated in 1D, 2D and
-3D, with local timesteps, self-gravity, refinement and derefinement, on any
-number of MPI ranks; comoving integration for gas cells is not ported yet. See [documentation/12_moving_mesh.md](documentation/12_moving_mesh.md)
+3D, with local timesteps, self-gravity, refinement and derefinement, in static
+and comoving coordinates, on any number of MPI ranks; cooling, star formation and
+the group finders are not yet available with gas cells. See [documentation/12_moving_mesh.md](documentation/12_moving_mesh.md)
 for usage, status and test results, and
 [documentation/moving_mesh_design.md](documentation/moving_mesh_design.md)
 for the design.
