@@ -92,11 +92,11 @@
  *   happens before any timestep was assigned; AREPO never calls the function in this state.
  * - The states and fluxes of the face (state_face, fluxes, geom) are local variables of
  *   compute_interface_fluxes() instead of global ones.
- * - Left out: the branches of AREPO's MHD, MAXSCALARS, MESHRELAX, GODUNOV_STATS, ONEDIMS_SPHERICAL,
+ * - Left out: the branches of AREPO's MHD, MESHRELAX, GODUNOV_STATS, ONEDIMS_SPHERICAL,
  *   ISOTHERM_EQS, RIEMANN_HLLD, VERBOSE and VORONOI_BACKUP_RESTORE_FACE_AREAS options and of the
  *   reflective and inflow/outflow boundaries (REFLECTIVE_X/Y/Z), together with the functions that only
  *   these use (face_boundary_check, face_boundary_check_vertex, solve_advection, face_clear_fluxes,
- *   face_add_fluxes_advection, face_set_scalar_states_and_fluxes, apply_spherical_source_terms), and
+ *   face_add_fluxes_advection, apply_spherical_source_terms), and
  *   face_add_extrapolation_with_check(), which AREPO does not call.
  *
  * \par Major modifications and contributions:
@@ -138,6 +138,9 @@ static struct flux_list_data
   double dM, dP[3];
 
   double dEnergy;
+#ifdef MAXSCALARS
+  double dConservedScalars[MAXSCALARS];
+#endif /* #ifdef MAXSCALARS */
 } * FluxList;
 
 static int Nflux, MaxNflux;
@@ -339,6 +342,9 @@ void voronoi::compute_interface_fluxes(tessellation *T)
 
 #endif /* #if defined(RIEMANN_HLLC)  #else */
 
+      /* set the face states and fluxes of those quantities that are passively advected */
+      face_set_scalar_states_and_fluxes(&state_L, &state_R, &state_face, &fluxes);
+
       face_limit_fluxes(&state_L, &state_R, &state_center_L, &state_center_R, &fluxes, face_dt, &count, &count_reduced);
 
       /* put in cosmological factors */
@@ -401,7 +407,12 @@ void voronoi::compute_interface_fluxes(tessellation *T)
                   SphP[p].Momentum[1] += dir * fluxes.momentum[1];
                   SphP[p].Momentum[2] += dir * fluxes.momentum[2];
 
-
+#ifdef MAXSCALARS
+                  for(int m = 0; m < N_Scalar; m++)
+                    {
+                      *(MyFloat *)(((char *)(&SphP[p])) + scalar_elements[m].offset_mass) += dir * fluxes.scalars[m];
+                    }
+#endif /* #ifdef MAXSCALARS */
 
                   SphP[p].Energy += dir * fluxes.energy;
                 }
@@ -432,7 +443,10 @@ void voronoi::compute_interface_fluxes(tessellation *T)
 
                   FluxList[Nflux].dEnergy = dir * fluxes.energy;
 
-
+#ifdef MAXSCALARS
+                  for(int m = 0; m < N_Scalar; m++)
+                    FluxList[Nflux].dConservedScalars[m] = dir * fluxes.scalars[m];
+#endif /* #ifdef MAXSCALARS */
 
                   Nflux++;
                 }
@@ -546,7 +560,10 @@ int voronoi::face_get_state(tessellation *T, int p, int i, struct state *st)
 
       st->volume = SphP[particle].Volume;
 
-
+#ifdef MAXSCALARS
+      for(int j = 0; j < N_Scalar; j++)
+        st->scalars[j] = *(MyFloat *)(((char *)(&SphP[particle])) + scalar_elements[j].offset);
+#endif /* #ifdef MAXSCALARS */
 
       aBegin = SphP[particle].TimeLastPrimUpdate;
 
@@ -576,7 +593,10 @@ int voronoi::face_get_state(tessellation *T, int p, int i, struct state *st)
 
       st->volume = PrimExch[particle].Volume;
 
-
+#ifdef MAXSCALARS
+      for(int j = 0; j < N_Scalar; j++)
+        st->scalars[j] = PrimExch[particle].Scalars[j];
+#endif /* #ifdef MAXSCALARS */
 
       aBegin = PrimExch[particle].TimeLastPrimUpdate;
 
@@ -795,8 +815,14 @@ void voronoi::face_do_time_extrapolation(struct state *delta, struct state *st, 
   delta->press = -dt_half * (GAMMA * st->press * (grad->dvel[0][0] + grad->dvel[1][1] + grad->dvel[2][2]) +
                              st->velx * grad->dpress[0] + st->vely * grad->dpress[1] + st->velz * grad->dpress[2]);
 
-
-
+#if defined(MAXSCALARS)
+  int k;
+  for(k = 0; k < N_Scalar; k++)
+    {
+      delta->scalars[k] =
+          -dt_half * (st->velx * grad->dscalars[k][0] + st->vely * grad->dscalars[k][1] + st->velz * grad->dscalars[k][2]);
+    }
+#endif /* #if defined(MAXSCALARS) */
 }
 
 /*! \brief Extrapolates the state in space.
@@ -833,7 +859,14 @@ void voronoi::face_do_spatial_extrapolation(struct state *delta, struct state *s
 
   face_do_spatial_extrapolation_single_quantity(&delta->press, st->press, st_other->press, grad->dpress, dx, r);
 
-
+#ifdef MAXSCALARS
+  int k;
+  for(k = 0; k < N_Scalar; k++)
+    {
+      face_do_spatial_extrapolation_single_quantity(&delta->scalars[k], st->scalars[k], st_other->scalars[k], grad->dscalars[k], dx,
+                                                    r);
+    }
+#endif /* #ifdef MAXSCALARS */
 }
 
 /*! \brief Extrapolates a single quantity in space.
@@ -901,7 +934,11 @@ void voronoi::face_add_extrapolation(struct state *st_face, struct state *delta,
   st_face->velz += delta->velz;
   st_face->press += delta->press;
 
-
+#ifdef MAXSCALARS
+  int k;
+  for(k = 0; k < N_Scalar; k++)
+    st_face->scalars[k] += delta->scalars[k];
+#endif /* #ifdef MAXSCALARS */
 }
 
 /*! \brief Rotates velocities and magnetic field.
@@ -945,6 +982,52 @@ void voronoi::face_turnback_velocities(struct state_face *st_face, struct geomet
   st_face->velx = velx * geom->nx + vely * geom->mx + velz * geom->px;
   st_face->vely = velx * geom->ny + vely * geom->my + velz * geom->py;
   st_face->velz = velx * geom->nz + vely * geom->mz + velz * geom->pz;
+}
+
+/*! \brief Sets the scalar states and computes the scalar flux.
+ *
+ *  The scalars are advected with the mass flux: the face value is that of the upwind side.
+ *
+ *  \param[in] st_L Left hand side state.
+ *  \param[in] st_R Right hand side state.
+ *  \param[out] st_face Face state.
+ *  \param[out] flux Flux over face.
+ *
+ *  \return void
+ */
+void voronoi::face_set_scalar_states_and_fluxes(struct state *st_L, struct state *st_R, struct state_face *st_face, struct fluxes *flux)
+{
+#if defined(MAXSCALARS)
+  int i;
+
+  double normfac, normifac;
+
+  if(flux->mass > 0)
+    st_face->scalars = st_L->scalars;
+  else
+    st_face->scalars = st_R->scalars;
+
+  /* Normalize species here */
+  normfac = 0;
+
+  for(i = 0; i < N_Scalar; i++)
+    {
+      flux->scalars[i] = st_face->scalars[i] * flux->mass;
+
+      if(scalar_elements[i].type == SCALAR_TYPE_SPECIES)
+        normfac += st_face->scalars[i];
+    }
+
+  if(normfac != 0)
+    {
+      normifac = 1.0 / normfac;
+
+      for(i = 0; i < N_Scalar; i++)
+        if(scalar_elements[i].type == SCALAR_TYPE_SPECIES || scalar_elements[i].type == SCALAR_TYPE_NORMALIZE)
+          flux->scalars[i] *= normifac;
+    }
+
+#endif /* #if defined(MAXSCALARS) */
 }
 
 #if defined(RIEMANN_HLLC)
@@ -1085,6 +1168,10 @@ void voronoi::face_limit_fluxes(struct state *st_L, struct state *st_R, struct s
       flux->momentum[2] *= reduc_fac;
 
       /* remark: do not reduce the magnetic field flux, as it is not coupled to the mass flux */
+#ifdef MAXSCALARS
+      for(int i = 0; i < N_Scalar; i++)
+        flux->scalars[i] *= reduc_fac;
+#endif /* #ifdef MAXSCALARS */
     }
 }
 
@@ -1168,6 +1255,10 @@ void voronoi::apply_flux_list(void)
       SphP[p].Momentum[1] += FluxListGet[i].dP[1];
       SphP[p].Momentum[2] += FluxListGet[i].dP[2];
 
+#ifdef MAXSCALARS
+      for(int k = 0; k < N_Scalar; k++)
+        *(MyFloat *)(((char *)(&SphP[p])) + scalar_elements[k].offset_mass) += FluxListGet[i].dConservedScalars[k];
+#endif /* #ifdef MAXSCALARS */
 
       SphP[p].Energy += FluxListGet[i].dEnergy;
     }

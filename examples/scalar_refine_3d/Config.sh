@@ -1,0 +1,15 @@
+# GADGET-4 configuration translated from arepo_settings/Config.sh by tools/arepo_to_gadget4.py
+
+VORONOI                                  # moving-mesh hydrodynamics (added by arepo_to_gadget4.py)
+PERIODIC                                 # periodic box (AREPO's default; required by VORONOI)
+REGULARIZE_MESH_CM_DRIFT                 # Mesh regularization; Move mesh generating point towards center of mass to make cells rounder.
+REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED  # Limit mesh regularization speed by local sound speed
+REGULARIZE_MESH_FACE_ANGLE               # Use maximum face angle as roundness criterion in mesh regularization
+REFINEMENT_SPLIT_CELLS                   # Refinement
+REFINEMENT_MERGE_CELLS                   # Derefinement
+PASSIVE_SCALARS=2                        # two passive scalars
+TREE_BASED_TIMESTEPS                     # non-local timestep criterion (take 'signal speed' into account)
+DOUBLEPRECISION=1                        # Mode of double precision: not defined: single; 1: full double precision 2: mixed, 3: mixed, fewer single precisions; unless short of memory, use 1.
+OUTPUT_IN_DOUBLEPRECISION                # snapshot files will be written in double precision
+OUTPUT_CENTER_OF_MASS                    # output centers of cells
+OUTPUT_VOLUME                            # output volume of cells

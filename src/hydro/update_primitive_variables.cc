@@ -44,7 +44,7 @@
  * The functions are members of class voronoi (mesh/mesh.h), as is AREPO's global variable EgyInjection.
  * update_primitive_variables() also sets the fields Csnd and VelPred of a cell, which GADGET-4's
  * neighbour tree reads.
- * Left out: the branches of AREPO's ISOTHERM_EQS, MHD, MAXSCALARS, MESHRELAX and
+ * Left out: the branches of AREPO's ISOTHERM_EQS, MHD, MESHRELAX and
  * ENFORCE_JEANS_STABILITY_OF_CELLS options.
  *
  * \par Major modifications and contributions:
@@ -159,12 +159,9 @@ void voronoi::set_pressure_of_cell(int i) { set_pressure_of_cell_internal(Tp->P,
  */
 void voronoi::set_pressure_of_cell_internal(particle_data *localP, sph_particle_data *localSphP, int i)
 {
-
-  if(localSphP[i].Utherm >= 0)
-    localSphP[i].Pressure = GAMMA_MINUS1 * localSphP[i].Density * localSphP[i].Utherm;
-  else
-    localSphP[i].Pressure = 0;
-
+  /* AREPO's body of this function is the accessor of the cell structure (data/cell_data.h), which GADGET-4's
+   * cooling and star-formation module calls as well */
+  localSphP[i].set_thermodynamic_variables();
 }
 
 /*! \brief Validity checks for a gas cell.
@@ -214,6 +211,13 @@ void voronoi::update_primitive_variables_single(particle_data *localP, sph_parti
       localP[i].Vel[1] = localSphP[i].Momentum[1] / localP[i].getMass();
       localP[i].Vel[2] = localSphP[i].Momentum[2] / localP[i].getMass();
 
+#ifdef MAXSCALARS
+      for(int k = 0; k < N_Scalar; k++)
+        {
+          *(MyFloat *)(((char *)(&localSphP[i])) + scalar_elements[k].offset) =
+              *(MyFloat *)(((char *)(&localSphP[i])) + scalar_elements[k].offset_mass) / localP[i].getMass();
+        }
+#endif /* #ifdef MAXSCALARS */
     }
   else /* P[i].Mass <= 0 */
     {
@@ -221,6 +225,10 @@ void voronoi::update_primitive_variables_single(particle_data *localP, sph_parti
       localP[i].Vel[1] = 0;
       localP[i].Vel[2] = 0;
 
+#ifdef MAXSCALARS
+      for(int k = 0; k < N_Scalar; k++)
+        *(MyFloat *)(((char *)(&localSphP[i])) + scalar_elements[k].offset) = 0;
+#endif /* #ifdef MAXSCALARS */
     }
 }
 

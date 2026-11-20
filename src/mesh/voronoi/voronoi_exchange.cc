@@ -33,7 +33,7 @@
  *
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/mesh/voronoi/voronoi_exchange.c.
  * The functions are members of class voronoi (mesh/mesh.h). The sort comparison is a file-local function
- * for GADGET-4's mycxxsort(). Left out: the branches of AREPO's MHD and MAXSCALARS options and
+ * for GADGET-4's mycxxsort(). Left out: the branches of AREPO's MHD option and
  * voronoi_update_ghost_velvertex() (OUTPUT_VERTEX_VELOCITY_DIVERGENCE).
  * State of the port (milestone M3): the code has only run on one MPI rank, where no cell data are
  * exchanged; the paths with several ranks are first exercised in M4.
@@ -305,6 +305,11 @@ void voronoi::exchange_primitive_variables(void)
               tmpPrimExch[off].ActiveArea   = SphP[place].ActiveArea;
               tmpPrimExch[off].TimeBinHydro = P[place].getTimeBinHydro();
 
+#ifdef MAXSCALARS
+              for(int j = 0; j < N_Scalar; j++)
+                tmpPrimExch[off].Scalars[j] = *(MyFloat *)(((char *)(&SphP[place])) + scalar_elements[j].offset);
+#endif /* #ifdef MAXSCALARS */
+
               tmpPrimExch[off].TimeLastPrimUpdate = SphP[place].TimeLastPrimUpdate;
 
               for(j = 0; j < 3; j++)
@@ -397,6 +402,11 @@ void voronoi::exchange_primitive_variables_and_gradients(void)
               tmpPrimExch[off].ActiveArea  = SphP[place].ActiveArea;
 
               tmpPrimExch[off].TimeBinHydro = P[place].getTimeBinHydro();
+
+#ifdef MAXSCALARS
+              for(int j = 0; j < N_Scalar; j++)
+                tmpPrimExch[off].Scalars[j] = *(MyFloat *)(((char *)(&SphP[place])) + scalar_elements[j].offset);
+#endif /* #ifdef MAXSCALARS */
 
               tmpPrimExch[off].TimeLastPrimUpdate = SphP[place].TimeLastPrimUpdate;
 

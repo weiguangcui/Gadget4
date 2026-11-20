@@ -37,8 +37,8 @@
  *   cells that want to be split do not fit, as many as fit are split, and the others at their next active step.
  * - The position of the new mesh-generating point is set in GADGET-4's integer coordinates.
  * - New IDs are taken from All.MaxID, as in GADGET-4's star formation.
- * - Left out: the branches of AREPO's MHD, MAXSCALARS, USE_SFR, REFINEMENT_HIGH_RES_GAS, VERBOSE and
- *   OPTIMIZE_MEMORY_USAGE options.
+ * - The branch of AREPO's USE_SFR option is that of GADGET-4's STARFORMATION.
+ * - Left out: the branches of AREPO's MHD, REFINEMENT_HIGH_RES_GAS, VERBOSE and OPTIMIZE_MEMORY_USAGE options.
  *
  * \par Major modifications and contributions:
  *
@@ -394,6 +394,20 @@ int voronoi::do_refinements(void)
                   SphP[i].Momentum[k] *= faci;
                   SphP[j].Momentum[k] *= facj;
                 }
+
+#ifdef STARFORMATION
+              /* AREPO: USE_SFR */
+              SphP[i].Sfr *= faci;
+              SphP[j].Sfr *= facj;
+#endif /* #ifdef STARFORMATION */
+
+#ifdef MAXSCALARS
+              for(int s = 0; s < N_Scalar; s++)
+                {
+                  *(MyFloat *)(((char *)(&SphP[i])) + scalar_elements[s].offset_mass) *= faci;
+                  *(MyFloat *)(((char *)(&SphP[j])) + scalar_elements[s].offset_mass) *= facj;
+                }
+#endif /* #ifdef MAXSCALARS */
 
               /* add the new particle into the neighbour tree */
               int no      = Nextnode[i];

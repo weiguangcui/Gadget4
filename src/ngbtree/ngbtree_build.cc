@@ -831,6 +831,26 @@ void ngbtree::update_velocities(void)
   TIMER_STOP(CPU_NGBTREEUPDATEVEL);
 }
 
+/*! Brings the velocity bounds (and, for cells, the sound-speed bounds) of the tree nodes up to date for the gas elements in
+ *  list, whose velocity or temperature a baryon model has changed outside their own active step (hydro/gas_access.h,
+ *  gas_update_tree_bounds()). Collective: all ranks must call it, with their own lists. Not used by GADGET-4's own code.
+ */
+void ngbtree::update_velocities_of_list(int n, const int *list)
+{
+  int nchanged       = 0;
+  int *nodelist      = (int *)Mem.mymalloc("nodelist", D->NTopleaves * sizeof(int));
+  char *flag_changed = (char *)Mem.mymalloc_clear("flag_changed", D->NTopnodes * sizeof(char));
+
+  for(int k = 0; k < n; k++)
+    if(list[k] >= 0 && Tp->P[list[k]].getType() == 0)
+      update_vbounds(list[k], &nchanged, nodelist, flag_changed);
+
+  finish_vounds_update(nchanged, nodelist);
+
+  Mem.myfree(flag_changed);
+  Mem.myfree(nodelist);
+}
+
 #ifndef VORONOI /* SPH only: smoothing lengths that grew in the density loop are recorded in the tree nodes */
 void ngbtree::update_maxhsml(void)
 {

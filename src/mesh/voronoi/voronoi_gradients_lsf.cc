@@ -44,7 +44,8 @@
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/mesh/voronoi/voronoi_gradients_lsf.c.
  * The functions are members of class voronoi (mesh/mesh.h). Positions of mesh-generating points are
  * converted from GADGET-4's integer coordinates. Left out: the reflective boundaries and the branches of
- * AREPO's MHD, PASSIVE_SCALARS and DOUBLE_STENCIL options.
+ * AREPO's MHD and DOUBLE_STENCIL options. (The gradients of the passive scalars need no code of their own here:
+ * they are entries of the gradient table, hydro/gradients.cc.)
  *
  * \par Major modifications and contributions:
  *

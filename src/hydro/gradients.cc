@@ -31,7 +31,7 @@
  * init_gradients() and gradient_init() are members of class voronoi (mesh/mesh.h), as are AREPO's global
  * variables N_Grad, grad_elements[], GDensity, GVelx, GVely, GVelz, GPressure and GUtherm. The offsets of the
  * fields are taken from file-local objects instead of the global arrays P, SphP and PrimExch. Left out: the
- * gradients of AREPO's MHD and MAXSCALARS options.
+ * gradients of AREPO's MHD option.
  *
  * \par Major modifications and contributions:
  *
@@ -93,6 +93,16 @@ void voronoi::init_gradients()
   gradient_init(&P[0].Vel[2], &PrimExch[0].VelGas[2], SphP[0].Grad.dvel[2], GRADIENT_TYPE_VELZ);
 
   gradient_init(&SphP[0].Pressure, &PrimExch[0].Pressure, SphP[0].Grad.dpress, GRADIENT_TYPE_PRESSURE);
+
+#ifdef MAXSCALARS
+  MyFloat *addr;
+
+  for(int k = 0; k < N_Scalar; k++)
+    {
+      addr = (MyFloat *)(((char *)(&SphP[0])) + scalar_elements[k].offset);
+      gradient_init(addr, &PrimExch[0].Scalars[k], SphP[0].Grad.dscalars[k], GRADIENT_TYPE_NORMAL);
+    }
+#endif /* #ifdef MAXSCALARS */
 
   D->mpi_printf("INIT: %d/%d Gradients used.\n", N_Grad, MAXGRADIENTS);
 }

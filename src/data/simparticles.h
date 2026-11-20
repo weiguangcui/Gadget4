@@ -213,6 +213,16 @@ class simparticles : public intposconvert, public setcomm
   double TimeBinSfr[TIMEBINS];
 #endif
 
+#if defined(VORONOI) && defined(STARFORMATION)
+  /* AREPO: timebin_move_sfr(), called by AREPO's timebin_move_particle() for cells: keeps the star formation rate per time bin
+   * consistent when a cell changes its hydrodynamical time bin */
+  inline void timebin_move_sfr(int p, int timeBin_old, int timeBin_new)
+  {
+    TimeBinSfr[timeBin_old] -= SphP[p].Sfr;
+    TimeBinSfr[timeBin_new] += SphP[p].Sfr;
+  }
+#endif
+
   inline int getTimeBinSynchronized(int bin) { return TimeBinSynchronized[bin]; }
 
 #ifdef REARRANGE_OPTION
@@ -243,6 +253,32 @@ class simparticles : public intposconvert, public setcomm
 #ifdef VORONOI
   /* returns the internal energy per unit mass of cell i (cells store it directly; the name is kept from SPH) */
   inline double get_utherm_from_entropy(int i) { return SphP[i].Utherm; }
+
+  /* sets the internal energy per unit mass of cell i and changes its total energy (a conserved variable) by the same
+   * amount, as AREPO's cooling does (cool_cell() in cooling/cooling.c); the name is kept from SPH. The pressure is then set
+   * with SphP[i].set_thermodynamic_variables(). */
+  inline void set_entropy_from_utherm(double utherm, int i)
+  {
+    double du = utherm - SphP[i].Utherm;
+
+    SphP[i].Utherm = utherm;
+    SphP[i].Energy += All.cf_atime * All.cf_atime * du * P[i].getMass();
+  }
+
+  /* multiplies the conserved variables of cell i other than the mass (energy, momentum, advected scalars) by fac, as AREPO's
+   * spawn_star_from_cell() does when a star takes the fraction 1 - fac of the mass of a cell; the caller changes the mass */
+  inline void scale_conserved_variables_of_cell(int i, double fac)
+  {
+    SphP[i].Energy *= fac;
+    SphP[i].Momentum[0] *= fac;
+    SphP[i].Momentum[1] *= fac;
+    SphP[i].Momentum[2] *= fac;
+
+#ifdef MAXSCALARS
+    for(int s = 0; s < N_Scalar; s++)
+      *(MyFloat *)(((char *)(&SphP[i])) + scalar_elements[s].offset_mass) *= fac;
+#endif
+  }
 #else
   /* sets the internal energy per unit mass of particle i  from its entropy */
   inline double get_utherm_from_entropy(int i)

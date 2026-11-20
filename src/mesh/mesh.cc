@@ -10,9 +10,8 @@
  *
  *  This file is new in GADGET-4. Its start-up functions do for the cells what AREPO (public version, commit
  *  351aa81) does in begrun() (src/init/begrun.c), init() (src/init/init.c) and read_ic() (src/io/read_ic.c);
- *  the statements taken from there are marked.
- *  of AREPO that are not ported yet. Each of them moves into the GADGET-4 file named in
- *  documentation/moving_mesh_design.md, section 3.2, when it is ported.
+ *  the statements taken from there are marked. It also holds the cell-side part of the coupling to GADGET-4's star
+ *  formation (remove_cells_converted_into_stars()).
  */
 
 #include "gadgetconfig.h"
@@ -57,6 +56,8 @@ void voronoi::mesh_prepare(void)
 
   /* AREPO: begrun() */
   EgyInjection = 0;
+
+  init_scalars();
 
   init_gradients();
 
@@ -253,6 +254,24 @@ void voronoi::mesh_init(void)
       mass += P[i].getMass();
     }
 
+#ifdef PASSIVE_SCALARS
+  for(int i = 0; i < Tp->NumGas; i++)
+    {
+      for(int j = 0; j < PASSIVE_SCALARS; j++)
+        SphP[i].PConservedScalars[j] = SphP[i].PScalars[j] * P[i].getMass();
+    }
+#endif /* #ifdef PASSIVE_SCALARS */
+
+#ifdef STARFORMATION
+  /* new in GADGET-4: the metallicity is an advected scalar; its conserved variable is needed by the update of the primitive
+   * variables below (sim::init() sets both fields again afterwards, in the same way) */
+  for(int i = 0; i < Tp->NumGas; i++)
+    {
+      SphP[i].Metallicity     = P[i].Metallicity;
+      SphP[i].MassMetallicity = SphP[i].Metallicity * P[i].getMass();
+    }
+#endif /* #ifdef STARFORMATION */
+
   update_primitive_variables();
 
   update_primitive_variables();
@@ -321,15 +340,52 @@ void voronoi::create_static_mesh(void)
 }
 #endif
 
-/*! \brief Marks a function of the mesh solver that is not ported yet.
+#ifdef STARFORMATION
+/*! \brief Takes the cells that star formation has turned into stars out of the connectivity and the list of active cells.
  *
- *  Returns silently if the simulation contains no gas cells, because then there is nothing to do for the
- *  mesh solver. Otherwise the run is stopped.
+ *  GADGET-4's star formation (cooling_sfr/starformation.cc) only changes the type of a particle that it turns into a star.
+ *  For a cell, AREPO in addition removes the connections of the cell (voronoi_remove_connection() in convert_cell_into_star())
+ *  and takes it out of the hydrodynamical time bins (timebin_remove_particle() in make_star(), star_formation/starformation.c);
+ *  this is done here. The list of active cells is then compacted, because the loops of GADGET-4 over this list, unlike those
+ *  of AREPO, do not skip removed entries. The volume of the cell goes to its neighbours when the mesh is built next.
  */
-void voronoi::not_ported_yet(const char *func)
+void voronoi::remove_cells_converted_into_stars(void)
 {
-  if(Tp->TotNumGas > 0)
-    Terminate("VORONOI: %s() is not ported yet, but the simulation contains %lld gas cells", func, (long long)Tp->TotNumGas);
+  TimeBinData *tb = &Tp->TimeBinsHydro;
+
+  int count = 0;
+
+  for(int idx = 0; idx < tb->NActiveParticles; idx++)
+    {
+      int i = tb->ActiveParticleList[idx];
+
+      if(i < 0)
+        continue;
+
+      if(Tp->P[i].getType() != 0)
+        {
+          if(DC) /* the connectivity does not exist after a domain decomposition, and never in 1D */
+            voronoi_remove_connection(i);
+
+          tb->timebin_remove_particle(idx, Tp->P[i].getTimeBinHydro());
+
+          count++;
+        }
+    }
+
+  if(count > 0)
+    {
+      int n = 0;
+
+      for(int idx = 0; idx < tb->NActiveParticles; idx++)
+        if(tb->ActiveParticleList[idx] >= 0)
+          tb->ActiveParticleList[n++] = tb->ActiveParticleList[idx];
+
+      tb->NActiveParticles = n;
+    }
+
+  sumup_large_ints(1, &tb->NActiveParticles, &tb->GlobalNActiveParticles, D->Communicator);
 }
+#endif /* #ifdef STARFORMATION */
 
 #endif /* #ifdef VORONOI */

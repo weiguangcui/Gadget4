@@ -28,8 +28,11 @@
  *              opaque bytes, are unchanged. Quantities that also exist in SPH keep their SPH names
  *              (documentation/moving_mesh_design.md, section 7).
  *
- *              Not ported (yet): the fields of AREPO's MHD, PASSIVE_SCALARS, REFINEMENT_HIGH_RES_GAS and
- *              ADDBACKGROUNDGRID options.
+ *              Not ported (yet): the fields of AREPO's MHD, REFINEMENT_HIGH_RES_GAS and ADDBACKGROUNDGRID options.
+ *
+ *              New in GADGET-4: the fields of GADGET-4's cooling and star-formation module (Ne, Sfr, Metallicity,
+ *              MassMetallicity, CoolHeat), with the same names as in SPH. The metallicity is advected with the gas
+ *              as one of the scalars of hydro/scalars.cc (documentation/moving_mesh_design.md, section 13.1).
  */
 
 #ifndef CELL_DATA_H
@@ -42,6 +45,40 @@
 #include "../data/constants.h"
 #include "../data/dtypes.h"
 
+/* number of scalars that are advected with the mass flux (AREPO: allvars.h). With STARFORMATION, the metallicity of
+ * GADGET-4's star-formation model is one of them (registered last, after the passive scalars). */
+#if defined(PASSIVE_SCALARS) && defined(STARFORMATION)
+#define MAXSCALARS (PASSIVE_SCALARS + 1)
+#elif defined(PASSIVE_SCALARS)
+#define MAXSCALARS PASSIVE_SCALARS
+#elif defined(STARFORMATION)
+#define MAXSCALARS 1
+#endif
+
+#ifdef MAXSCALARS
+/* table of the scalars that are advected with the mass flux (AREPO: mesh/mesh.h; filled by voronoi::init_scalars() in
+ * hydro/scalars.cc). The variables stay global as in AREPO, because code outside the solver class needs them. */
+#define SCALAR_TYPE_PASSIVE 0   /*!< only advection */
+#define SCALAR_TYPE_SPECIES 1   /*!< species are normalised to guarantee sum{species}=1 */
+#define SCALAR_TYPE_NORMALIZE 2 /*!< the same normalisation factor as for species is applied, but no contribution to sum{species} */
+
+extern struct scalar_elements
+{
+  int type;           /*!< scalar type, determines whether a normalization is applied */
+  size_t offset;      /*!< offset of the primitive quantity in the SphP struct */
+  size_t offset_mass; /*!< offset of the conserved quantity in the SphP struct */
+} scalar_elements[MAXSCALARS];
+
+extern struct scalar_index
+{
+#ifdef STARFORMATION
+  int Metallicity; /*!< new in GADGET-4: metallicity of GADGET-4's star-formation model */
+#endif
+} ScalarIndex;
+
+extern int N_Scalar; /*!< number of registered scalars */
+#endif /* #ifdef MAXSCALARS */
+
 /*! gradients of the primitive variables of a cell (AREPO: mesh.h) */
 struct grad_data
 {
@@ -49,6 +86,10 @@ struct grad_data
 
   MySingle dvel[3][3];
   MySingle dpress[3];
+
+#ifdef MAXSCALARS
+  MySingle dscalars[MAXSCALARS][3];
+#endif /* #ifdef MAXSCALARS */
 };
 
 /*! In this structure, the cell variables are put that GADGET-4's neighbour tree ships to other tasks
@@ -124,6 +165,26 @@ struct sph_particle_data : public sph_particle_data_hydrocore
   MyFloat MinNgbVolume;
 #endif
 
+#ifdef PASSIVE_SCALARS
+  MyFloat PScalars[PASSIVE_SCALARS];          /*!< passive scalars per unit mass (primitive variables) */
+  MyFloat PConservedScalars[PASSIVE_SCALARS]; /*!< passive scalars times mass (conserved variables) */
+#endif /* #ifdef PASSIVE_SCALARS */
+
+  /* fields of GADGET-4's cooling and star-formation module, names as in SPH */
+#ifdef STARFORMATION
+  MyFloat Metallicity;     /*!< metal mass fraction (primitive variable of an advected scalar) */
+  MyFloat MassMetallicity; /*!< metal mass (conserved variable of an advected scalar) */
+  MyFloat Sfr;             /*!< star formation rate */
+#endif
+
+#ifdef COOLING
+  MyFloat Ne; /*!< free electron fraction, relative to the hydrogen number density */
+#endif
+
+#ifdef OUTPUT_COOLHEAT
+  MyFloat CoolHeat;
+#endif
+
   double TimeLastPrimUpdate;
 
   /* accessors that generic GADGET-4 code calls on SphP */
@@ -141,6 +202,18 @@ struct sph_particle_data : public sph_particle_data_hydrocore
   }
 
   inline MyFloat get_Hsml() { return Hsml; }
+
+  /*! pressure from density and specific internal energy (AREPO: set_pressure_of_cell_internal() in
+   *  hydro/update_primitive_variables.c). Called by GADGET-4's cooling and star-formation module after it has
+   *  changed Utherm through simparticles::set_entropy_from_utherm(); like AREPO's cooling, it leaves the sound
+   *  speed to the next update of the primitive variables. */
+  inline void set_thermodynamic_variables(void)
+  {
+    if(Utherm >= 0)
+      Pressure = GAMMA_MINUS1 * Density * Utherm;
+    else
+      Pressure = 0;
+  }
 
   /*! "radius" of the cell: the radius of a sphere (2D: circle, 1D: segment) with the volume of the cell
    *  (AREPO: get_cell_radius() in mesh/voronoi/voronoi.c) */

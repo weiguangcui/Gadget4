@@ -28,8 +28,8 @@
  *              (documentation/moving_mesh_design.md, sections 3.3 and 3.4). The functions keep their
  *              AREPO names.
  *
- *              Left out: the scalar tables (SCALAR_TYPE_*, scalar_elements; they come with
- *              hydro/scalars.cc), the flags of the reflective and outflow boundaries (not ported), and
+ *              The scalar tables (SCALAR_TYPE_*, scalar_elements) are in data/cell_data.h. Left out: the flags of
+ *              the reflective and outflow boundaries (not ported), and
  *              the struct members of AREPO's MHD, GODUNOV_STATS, ONEDIMS_SPHERICAL, OPTIMIZE_MEMORY_USAGE,
  *              VORONOI_BACKUP_RESTORE_FACE_AREAS and TETRA_INDEX_IN_FACE options.
  *
@@ -65,8 +65,12 @@
 #define GRADIENT_TYPE_FLD 10
 #define GRADIENT_TYPE_RTF 11
 
-/* number of gradients to be calculated: density, three velocity components, pressure (AREPO: allvars.h) */
+/* number of gradients to be calculated: density, three velocity components, pressure, and the scalars (AREPO: allvars.h) */
+#ifdef MAXSCALARS
+#define MAXGRADIENTS (5 + MAXSCALARS)
+#else
 #define MAXGRADIENTS 5
+#endif
 
 struct grad_elements
 {
@@ -89,6 +93,10 @@ struct primexch
   MyFloat VelVertex[3];
 
   MyFloat Pressure;
+
+#ifdef MAXSCALARS
+  MyFloat Scalars[MAXSCALARS];
+#endif /* #ifdef MAXSCALARS */
 
   double TimeLastPrimUpdate;
 
@@ -144,6 +152,9 @@ struct state
   double csnd;
   double Energy;
 
+#ifdef MAXSCALARS
+  double scalars[MAXSCALARS];
+#endif /* #ifdef MAXSCALARS */
   MyIDType ID;
 
   double dtExtrapolation;
@@ -155,6 +166,9 @@ struct state_face
   double rho;
   double velx, vely, velz;
   double press;
+#ifdef MAXSCALARS
+  double *scalars;
+#endif /* #ifdef MAXSCALARS */
 };
 
 /*! flux through a face */
@@ -163,6 +177,10 @@ struct fluxes
   double mass;
   double momentum[3];
   double energy;
+
+#ifdef MAXSCALARS
+  double scalars[MAXSCALARS];
+#endif /* #ifdef MAXSCALARS */
 };
 
 struct geometry
@@ -285,6 +303,9 @@ class voronoi : public sph
   /* start-up; these functions have no direct counterpart in AREPO, where their content is part of begrun() and init() */
   void mesh_init(void);
   void mesh_prepare(void);
+#ifdef STARFORMATION
+  void remove_cells_converted_into_stars(void);
+#endif
 #ifdef VORONOI_STATIC_MESH
   void create_static_mesh(void);
 #endif
@@ -390,6 +411,10 @@ class voronoi : public sph
   void exchange_primitive_variables(void);
   void exchange_primitive_variables_and_gradients(void);
 
+  /* hydro/scalars.c */
+  void init_scalars(void);
+  int scalar_init(MyFloat *addr, MyFloat *addr_mass, int type);
+
   /* hydro/gradients.c, mesh/voronoi/voronoi_gradients_*.c */
   void init_gradients(void);
   void gradient_init(MyFloat *addr, MyFloat *addr_exch, MySingle *addr_grad, int type);
@@ -439,6 +464,7 @@ class voronoi : public sph
   void flux_convert_to_lab_frame(struct state *st_L, struct state *st_R, double *vel_face, struct fluxes *flux);
 #endif
   void face_turn_momentum_flux(struct fluxes *flux, struct geometry *geom);
+  void face_set_scalar_states_and_fluxes(struct state *st_L, struct state *st_R, struct state_face *st_face, struct fluxes *flux);
   void face_get_fluxes(struct state *st_L, struct state *st_R, struct state_face *st_face, struct fluxes *flux, struct geometry *geom,
                        double *vel_face);
   void face_limit_fluxes(struct state *st_L, struct state *st_R, struct state *st_center_L, struct state *st_center_R,
@@ -520,9 +546,6 @@ class voronoi : public sph
   void derefine_apply_flux_list(void);
   void derefine_exchange_flag(void);
 #endif
-
- private:
-  void not_ported_yet(const char *func);
 };
 
 #endif /* #ifdef VORONOI */

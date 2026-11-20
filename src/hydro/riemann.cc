@@ -46,7 +46,7 @@
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/hydro/riemann.c.
  * The functions are members of class voronoi (mesh/mesh.h). Left out: the isothermal Riemann solver
  * (riemann_isotherm, isothermal_function, sample_solution_isothermal3d; ISOTHERM_EQS is not offered
- * with VORONOI yet) and the branches of AREPO's MAXSCALARS and GODUNOV_STATS options. The maximum
+ * with VORONOI yet) and the branches of AREPO's GODUNOV_STATS option. The maximum
  * number of iterations is AREPO's MAXITER (300000), here MAXITER_RIEMANN, because GADGET-4's MAXITER
  * has a different value.
  *
@@ -116,6 +116,9 @@ double voronoi::godunov_flux_3d(struct state *st_L, struct state *st_R, struct s
       st_face->press = 0;
       st_face->vely  = 0;
       st_face->velz  = 0;
+#ifdef MAXSCALARS
+      st_face->scalars = NULL;
+#endif /* #ifdef MAXSCALARS */
       return 0;
     }
 
@@ -163,6 +166,9 @@ double voronoi::godunov_flux_3d(struct state *st_L, struct state *st_R, struct s
           st_face->press = 0;
           st_face->vely  = 0;
           st_face->velz  = 0;
+#ifdef MAXSCALARS
+          st_face->scalars = NULL;
+#endif /* #ifdef MAXSCALARS */
         }
       else
         {
@@ -188,6 +194,9 @@ void voronoi::sample_solution_vacuum_left_3d(double S, struct state *st_R, struc
 
   st_face->vely = st_R->vely;
   st_face->velz = st_R->velz;
+#ifdef MAXSCALARS
+  st_face->scalars = st_R->scalars;
+#endif /* #ifdef MAXSCALARS */
 
   if(S >= Sr)
     {
@@ -235,6 +244,9 @@ void voronoi::sample_solution_vacuum_right_3d(double S, struct state *st_L, stru
 
   st_face->vely = st_L->vely;
   st_face->velz = st_L->velz;
+#ifdef MAXSCALARS
+  st_face->scalars = st_L->scalars;
+#endif /* #ifdef MAXSCALARS */
 
   if(S <= Sl)
     {
@@ -289,6 +301,9 @@ void voronoi::sample_solution_vacuum_generate_3d(double S, struct state *st_L, s
 
       st_face->vely = st_L->vely;
       st_face->velz = st_L->velz;
+#ifdef MAXSCALARS
+      st_face->scalars = st_L->scalars;
+#endif /* #ifdef MAXSCALARS */
 
       double shl = st_L->velx - st_L->csnd;
 
@@ -316,6 +331,9 @@ void voronoi::sample_solution_vacuum_generate_3d(double S, struct state *st_L, s
 
       st_face->vely = st_R->vely;
       st_face->velz = st_R->velz;
+#ifdef MAXSCALARS
+      st_face->scalars = st_R->scalars;
+#endif /* #ifdef MAXSCALARS */
 
       if(S >= shr) /* right data state */
         {
@@ -341,6 +359,9 @@ void voronoi::sample_solution_vacuum_generate_3d(double S, struct state *st_L, s
 
       st_face->vely = st_L->vely + (st_R->vely - st_L->vely) * (S - Sl) / (Sr - Sl);
       st_face->velz = st_L->velz + (st_R->velz - st_L->velz) * (S - Sl) / (Sr - Sl);
+#ifdef MAXSCALARS
+      st_face->scalars = NULL;
+#endif /* #ifdef MAXSCALARS */
 
     }
 }
@@ -364,6 +385,9 @@ void voronoi::sample_solution_3d(double S, struct state *st_L, struct state *st_
     {
       st_face->vely = st_L->vely;
       st_face->velz = st_L->velz;
+#ifdef MAXSCALARS
+      st_face->scalars = st_L->scalars;
+#endif /* #ifdef MAXSCALARS */
 
       if(Press <= st_L->press) /* left fan */
         {
@@ -427,6 +451,9 @@ void voronoi::sample_solution_3d(double S, struct state *st_L, struct state *st_
     {
       st_face->vely = st_R->vely;
       st_face->velz = st_R->velz;
+#ifdef MAXSCALARS
+      st_face->scalars = st_R->scalars;
+#endif /* #ifdef MAXSCALARS */
 
       if(Press > st_R->press) /* right shock */
         {

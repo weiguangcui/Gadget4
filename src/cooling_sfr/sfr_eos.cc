@@ -139,7 +139,9 @@ void coolsfr::cooling_and_starformation(simparticles *Sp)
 
                       utherm += du;
                       Sp->set_entropy_from_utherm(utherm, target);
+#ifndef VORONOI /* cells have no entropy equation */
                       Sp->SphP[target].DtEntropy = 0.0;
+#endif
 
 #ifdef OUTPUT_COOLHEAT
                       if(dtime > 0)

@@ -652,6 +652,9 @@ void restart::readjust_timebase(double TimeMax_old, double TimeMax_new)
                   if(newbin <= 0)
                     Terminate("Error in readjust_timebase(). Minimum Timebin (hydro) for sph particle %d reached.\n", i);
 
+#if defined(VORONOI) && defined(STARFORMATION)
+                  Sim->Sp.timebin_move_sfr(i, oldbin, newbin);
+#endif
                   Sim->Sp.TimeBinsHydro.timebin_move_particle(i, oldbin, newbin);
                   Sim->Sp.P[i].setTimeBinHydro(newbin);
                 }

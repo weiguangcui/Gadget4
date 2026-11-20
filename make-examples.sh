@@ -54,3 +54,10 @@ make -j 8 DIR=examples/sedov_refine_3d
 
 # Moving-mesh hydrodynamics in comoving coordinates: Zel'dovich pancake; see its README.md.
 make -j 8 DIR=examples/zeldovich_3d
+
+# Moving-mesh hydrodynamics with passive scalars, and with GADGET-4's cooling and star formation acting on cells
+# (each of the last two also has an SPH version, Config-sph.sh); see the README.md in each directory.
+make -j 8 DIR=examples/scalar_advection_2d
+make -j 8 DIR=examples/scalar_refine_3d
+make -j 8 DIR=examples/cooling_box_3d
+make -j 8 DIR=examples/sfr_box_3d

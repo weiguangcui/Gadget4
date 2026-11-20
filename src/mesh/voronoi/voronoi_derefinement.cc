@@ -44,7 +44,7 @@
  * - The temporary arrays trilist and volume are movable blocks: FluxList, allocated before them, may have to grow
  *   while they exist (AREPO allocates them as fixed blocks; growing FluxList would then stop the run).
  * - AREPO's global communication tables are local arrays here.
- * - Left out: the branches of AREPO's MHD, MAXSCALARS, USE_SFR, REFINEMENT_HIGH_RES_GAS, VERBOSE and
+ * - Left out: the branches of AREPO's MHD, REFINEMENT_HIGH_RES_GAS, VERBOSE and
  *   OPTIMIZE_MESH_MEMORY_FOR_REFINEMENT options.
  *
  * \par Major modifications and contributions:
@@ -132,6 +132,9 @@ static struct flux_list_data
   double dEnergy;
 #endif /* #ifndef ISOTHERM_EQS */
 
+#ifdef MAXSCALARS
+  double dConservedScalars[MAXSCALARS];
+#endif /* #ifdef MAXSCALARS */
 } * FluxList;
 
 static int Nflux, MaxNflux;
@@ -639,6 +642,12 @@ int voronoi::do_derefinements(void)
                           SphP[p].Energy += fac * SphP[i].Energy;
 #endif /* #ifndef ISOTHERM_EQS */
 
+#ifdef MAXSCALARS
+                          for(int s = 0; s < N_Scalar; s++)
+                            *(MyFloat *)(((char *)(&SphP[p])) + scalar_elements[s].offset_mass) +=
+                                fac * (*(MyFloat *)(((char *)(&SphP[i])) + scalar_elements[s].offset_mass));
+#endif /* #ifdef MAXSCALARS */
+
 #ifdef REFINEMENT_SPLIT_CELLS
                           FlagDoNotRefine[p] = 1;
 #endif /* #ifdef REFINEMENT_SPLIT_CELLS */
@@ -672,6 +681,11 @@ int voronoi::do_derefinements(void)
                           FluxList[Nflux].dEnergy = fac * SphP[i].Energy;
 #endif /* #ifndef ISOTHERM_EQS */
 
+#ifdef MAXSCALARS
+                          for(int s = 0; s < N_Scalar; s++)
+                            FluxList[Nflux].dConservedScalars[s] =
+                                fac * (*(MyFloat *)(((char *)(&SphP[i])) + scalar_elements[s].offset_mass));
+#endif /* #ifdef MAXSCALARS */
                           Nflux++;
                         }
                     }
@@ -905,6 +919,12 @@ void voronoi::derefine_apply_flux_list(void)
 #ifndef ISOTHERM_EQS
       SphP[p].Energy += FluxListGet[i].dEnergy;
 #endif /* #ifndef ISOTHERM_EQS */
+
+#ifdef MAXSCALARS
+      int k;
+      for(k = 0; k < N_Scalar; k++)
+        *(MyFloat *)(((char *)(&SphP[p])) + scalar_elements[k].offset_mass) += FluxListGet[i].dConservedScalars[k];
+#endif /* #ifdef MAXSCALARS */
 
 #ifdef REFINEMENT_SPLIT_CELLS
       FlagDoNotRefine[p] = 1;

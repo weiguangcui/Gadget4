@@ -78,6 +78,9 @@ void simparticles::assign_hydro_timesteps(void)
             bin = P[target].TimeBinGrav;
 #endif
 
+#if defined(VORONOI) && defined(STARFORMATION)
+          timebin_move_sfr(target, P[target].getTimeBinHydro(), bin);
+#endif
           TimeBinsHydro.timebin_move_particle(target, P[target].getTimeBinHydro(), bin);
 
           P[target].setTimeBinHydro(bin);
@@ -107,6 +110,9 @@ void simparticles::update_timesteps_from_gravity(void)
       if(P[i].TimeBinGrav < P[i].getTimeBinHydro())
         {
           int binold = P[i].getTimeBinHydro();
+#ifdef STARFORMATION
+          timebin_move_sfr(i, binold, P[i].TimeBinGrav);
+#endif
           TimeBinsHydro.timebin_move_particle(i, binold, P[i].TimeBinGrav);
           P[i].setTimeBinHydro(P[i].TimeBinGrav);
         }
@@ -181,6 +187,9 @@ void sim::find_global_timesteps(void)
       int bin;
 
       Sp.timebins_get_bin_and_do_validity_checks(All.GlobalTimeStep, &bin, Sp.P[target].getTimeBinHydro());
+#if defined(VORONOI) && defined(STARFORMATION)
+      Sp.timebin_move_sfr(target, Sp.P[target].getTimeBinHydro(), bin);
+#endif
       Sp.TimeBinsHydro.timebin_move_particle(target, Sp.P[target].getTimeBinHydro(), bin);
 #ifndef LEAN
       Sp.P[target].TimeBinHydro = bin;
@@ -311,9 +320,10 @@ integertime simparticles::get_timestep_pm(void)
 /*! \brief Returns hydrodynamics timestep of a cell as an integer-time variable.
  *
  *  Ported from AREPO (public version, commit 351aa81), get_timestep_hydro() and validate_timestep() in
- *  src/time_integration/timestep.c. Left out: the branches of AREPO's USE_SFR, MHD_POWELL_LIMIT_TIMESTEP,
- *  TIMESTEP_OUTPUT_LIMIT and NOSTOP_WHEN_BELOW_MINTIMESTEP options. The limit by the long-range timestep is
- *  applied under GADGET-4's condition for it.
+ *  src/time_integration/timestep.c. The branch of AREPO's USE_SFR option is that of STARFORMATION; it takes the star
+ *  formation rate of GADGET-4's model, as GADGET-4's SPH timestep does. Left out: the branches of AREPO's
+ *  MHD_POWELL_LIMIT_TIMESTEP, TIMESTEP_OUTPUT_LIMIT and NOSTOP_WHEN_BELOW_MINTIMESTEP options. The limit by the
+ *  long-range timestep is applied under GADGET-4's condition for it.
  *
  *  \param[in] p Index of cell in P and SphP array.
  *
@@ -351,6 +361,19 @@ integertime simparticles::get_timestep_hydro(int p)
     dt_courant *= All.Time;
 
   dt = dt_courant;
+
+#if defined(STARFORMATION)
+  if(P[p].getType() == 0) /* to protect using a particle that has been turned into a star */
+    {
+      if(SphP[p].Sfr > 0)
+        {
+          double dt_sfr =
+              0.1 * P[p].getMass() / (SphP[p].Sfr / ((All.UnitMass_in_g / SOLAR_MASS) / (All.UnitTime_in_s / SEC_PER_YEAR)));
+          if(dt_sfr < dt)
+            dt = dt_sfr;
+        }
+    }
+#endif /* #if defined(STARFORMATION) */
 
   /* convert the physical timestep to dloga if needed. Note: If comoving integration has not been selected,
      All.cf_hubble_a=1.

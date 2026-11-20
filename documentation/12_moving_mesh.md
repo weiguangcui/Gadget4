@@ -13,14 +13,15 @@ mapping of AREPO's files and variables to GADGET-4, and all
 intentional deviations from AREPO are described in
 `documentation/moving_mesh_design.md`.
 
-**Status (milestones M4 to M8).** The finite-volume solver (exact and
+**Status (milestones M4 to M9).** The finite-volume solver (exact and
 HLLC Riemann solvers, slope-limited linear reconstruction, the two flux
 half-steps per step of Pakmor et al. 2016, motion and regularization
 of the mesh), the construction of the mesh in 1D, 2D and 3D on any
 number of MPI ranks, local timesteps and the tree-based timestep
 criterion, the coupling of the cells to self-gravity, refinement and
-derefinement, and comoving integration are ported and tested against
-AREPO. Cooling, star formation and the analysis modules (FoF, SUBFIND,
+derefinement, comoving integration and passive scalars are ported and
+tested against AREPO. GADGET-4's cooling and star formation act on
+cells as on SPH particles. The analysis modules (FoF, SUBFIND,
 light-cones) are not yet available for gas cells.
 
 
@@ -44,6 +45,34 @@ AREPO's non-local timestep criterion, which all of AREPO's 2D and 3D
 examples use. In 2D and 3D cells can be split and merged
 (`REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`).
 
+**Cooling, star formation, passive scalars.** `COOLING` and
+`STARFORMATION` use GADGET-4's module (the Katz et al. cooling and the
+Springel & Hernquist multiphase model) for cells as well; its
+parameters are those of the SPH runs. Cooling changes the thermal
+energy of a cell and its total energy by the same amount; star
+formation turns cells into star particles at the start of a
+synchronization point, before the mesh is built, so that the
+neighbours take over the volume of the cell. The metallicity of the
+model is carried with the gas like a passive scalar.
+`PASSIVE_SCALARS=<n>` adds n scalars per unit mass to every cell
+(field `PassiveScalars` in initial conditions and snapshots), which are
+exchanged with the mass flux and split and merged with the cells.
+
+**Writing baryon models for both methods.** A model that reads and
+changes gas only through the functions of `src/hydro/gas_access.h`
+(specific internal energy, density, pressure, sound speed, size,
+removal of mass, addition of momentum) runs with SPH and with the
+mesh; on the mesh these functions keep the conserved and the primitive
+variables of the cell consistent. After kicking or heating gas
+elements outside their active step, a model calls
+`gas_update_tree_bounds()` on all ranks. `src/hydro/gas_ngb_search.h` finds
+the gas elements within a radius of any point, across MPI ranks, in
+both builds; the model supplies the function that acts on each of
+them. Per-mass fields that must move with the gas are registered as
+scalars (`voronoi::init_scalars()` in `src/hydro/scalars.cc`). The
+rules and the differences between the methods that no interface hides
+are listed in `documentation/moving_mesh_design.md`, section 13.1.
+
 AREPO's settings can be translated with
 
     python3 tools/arepo_to_gadget4.py <directory with AREPO's Config.sh and param.txt> <output directory>
@@ -58,15 +87,19 @@ rounds a requested output time to the nearest multiple of the largest
 power-of-two step not larger than `MaxSizeTimestep`, while AREPO
 writes at the first synchronization point after it.
 
-Eight examples are included: `examples/wave_1d` (AREPO's sound-wave
+Twelve examples are included: `examples/wave_1d` (AREPO's sound-wave
 test), `examples/shocktube_double_1d` (a periodic double shock tube
 that replaces AREPO's `shocktube_1d`, whose inflow/outflow boundaries
 are not ported), `examples/yee_2d` and `examples/gresho_2d` (AREPO's
 two vortex tests), `examples/sedov_3d` (a point explosion in a
 periodic box, which replaces AREPO's `noh_3d` for the same reason),
 `examples/evrard_3d` and `examples/polytrope_3d` (self-gravity) and
-`examples/sedov_refine_3d` (refinement and derefinement) and
-`examples/zeldovich_3d` (a Zel'dovich pancake in comoving coordinates).
+`examples/sedov_refine_3d` (refinement and derefinement),
+`examples/zeldovich_3d` (a Zel'dovich pancake in comoving coordinates),
+`examples/scalar_advection_2d` and `examples/scalar_refine_3d`
+(passive scalars), and `examples/cooling_box_3d` and
+`examples/sfr_box_3d` (cooling and star formation, each with an SPH
+version for comparison).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 
@@ -148,6 +181,25 @@ no remedy. A cosmological box with gas generated from N-GenIC dark
 matter, with refinement and derefinement, runs and restarts bitwise
 identically.
 
+**Passive scalars, cooling and star formation.** A scalar wave carried
+by a uniform flow (`scalar_advection_2d`) moves exactly with the gas on
+the moving mesh (phase error 1e-9 rad after three wavelengths); on a
+static mesh, where it crosses the faces, it keeps 99.6 per cent of its
+amplitude. Both codes give the same numbers; their scalar fields
+differ by 1e-14. Mass times scalar is conserved to round-off, also
+while cells are split and merged (`scalar_refine_3d`), and a scalar
+that starts at 1 everywhere stays exactly 1. A box of hot gas cooled
+by GADGET-4's cooling (`cooling_box_3d`) follows the same temperature
+history with cells as with SPH particles, to 1e-4 to 2e-3, except
+during the runaway cooling from 4e5 to 1e4 K, where it differs by 3 per cent:
+the SPH density estimate is 0.1 per cent too low on the lattice of
+this test, and with density-matched SPH initial conditions the two
+agree to 1e-6. Star formation in a dense box (`sfr_box_3d`) converts
+the same fraction of the gas into stars with cells as with SPH
+particles, to 0.25 per cent.
+
+![passive scalars, cooling, star formation](../../documentation/img/moving_mesh_baryons.png)
+
 AREPO shifts the whole box by a random vector at every domain
 decomposition when self-gravity is on, and then writes a wrong
 `CenterOfMass` field; it is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` for
@@ -167,8 +219,11 @@ Limitations                                                {#mm_limits}
 
 - The 1D mesh runs on one MPI rank and needs `FORCE_EQUAL_TIMESTEPS`,
   as in AREPO.
-- No cooling or star formation for gas cells yet; no FoF, SUBFIND or
-  light-cones with `VORONOI`.
+- No FoF, SUBFIND or light-cones with `VORONOI` yet.
+- Cooling and star formation are GADGET-4's, not AREPO's: AREPO's
+  star-formation model (which spawns stars of the target mass from
+  cells when refinement is on) is not ported. Star formation is not
+  available in 1D or with `VORONOI_STATIC_MESH`.
 - Refinement and derefinement work in 2D and 3D only (as in AREPO).
 - Not ported, by decision: reflective and inflow/outflow boundaries
   (AREPO's `REFLECTIVE_X/Y/Z`); mesh runs are always periodic.

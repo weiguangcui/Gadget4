@@ -153,6 +153,9 @@ void sim::run(void)
         }
 
 #ifdef VORONOI
+      /* modules that must act before the mesh is built (as in AREPO): star formation turns cells into stars */
+      calculate_non_standard_physics_prior_mesh_construction();
+
       /* construct the Voronoi mesh of the active cells and their neighbours, and set up the exchange of
        * cell data with other tasks. The mesh is used for the second half-step that closes the previous
        * timestep, and for the first half-step that opens the next one. */
@@ -287,7 +290,9 @@ void sim::calculate_non_standard_physics_end_of_step(void)
 {
 #ifdef COOLING
 #ifdef STARFORMATION
+#ifndef VORONOI /* cells are turned into stars before the mesh is built, see below */
   CoolSfr.sfr_create_star_particles(&Sp);
+#endif
   CoolSfr.cooling_and_starformation(&Sp);
 #else
   CoolSfr.cooling_only(&Sp);
@@ -298,6 +303,25 @@ void sim::calculate_non_standard_physics_end_of_step(void)
   Logs.compute_total_momentum();
 #endif
 }
+
+#ifdef VORONOI
+/*! \brief calls extra modules before the Voronoi mesh is built
+ *
+ * AREPO: calculate_non_standard_physics_prior_mesh_construction() in main/run.c. Star formation turns cells into stars
+ * here, at the start of the synchronization point, so that the mesh of this point does not contain them; in SPH runs,
+ * GADGET-4 calls it at the end of the step, just before the star formation rates are computed anew. Both orders use the
+ * star formation rate that was computed at the start of the step that has just ended, and the length of that step.
+ */
+void sim::calculate_non_standard_physics_prior_mesh_construction(void)
+{
+#if defined(COOLING) && defined(STARFORMATION)
+  CoolSfr.sfr_create_star_particles(&Sp);
+
+  /* cells turned into stars leave the connectivity and the list of active cells (AREPO: convert_cell_into_star(), make_star()) */
+  NgbTree.remove_cells_converted_into_stars();
+#endif
+}
+#endif
 
 /*! \brief checks whether the run must interrupted
  *

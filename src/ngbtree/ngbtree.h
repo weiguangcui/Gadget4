@@ -156,6 +156,7 @@ class ngbtree : public tree<ngbnode, simparticles, ngbpoint_data, foreign_sphpoi
   using basetree::TreeSharedMem_ThisTask;
 
   void update_velocities(void);
+  void update_velocities_of_list(int n, const int *list); /* for baryon models, see hydro/gas_access.h */
   void update_maxhsml(void);
   void update_vbounds(int i, int *nchanged, int *nodelist, char *flag_changed);
   void check_bounds(void);

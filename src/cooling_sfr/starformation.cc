@@ -28,6 +28,9 @@
 #include "../logs/timer.h"
 #include "../system/system.h"
 #include "../time_integration/timestep.h"
+#ifdef VORONOI
+#include "../hydro/gas_access.h"
+#endif
 
 /** \brief This routine creates star/wind particles according to their respective rates.
  *
@@ -81,9 +84,17 @@ void coolsfr::sfr_create_star_particles(simparticles *Sp)
 
               w = get_random_number();
 
+#ifdef VORONOI
+              /* cells: the metal mass is an advected conserved variable, which the fluxes have changed since the primitive
+               * metallicity was last set; the yield is added to both instead of rebuilding the metal mass from the primitive */
+              Sp->SphP[target].Metallicity += w * METAL_YIELD * (1 - exp(-p));
+              Sp->SphP[target].MassMetallicity += w * METAL_YIELD * (1 - exp(-p)) * Sp->P[target].getMass();
+              Sp->P[target].Metallicity = Sp->SphP[target].MassMetallicity / Sp->P[target].getMass();
+#else
               Sp->SphP[target].Metallicity += w * METAL_YIELD * (1 - exp(-p));
               Sp->SphP[target].MassMetallicity = Sp->SphP[target].Metallicity * Sp->P[target].getMass();
               Sp->P[target].Metallicity        = Sp->SphP[target].Metallicity;
+#endif
 
               mass_of_star = Sp->P[target].getMass();
 
@@ -106,11 +117,20 @@ void coolsfr::sfr_create_star_particles(simparticles *Sp)
             {
               if(Sp->P[target].getType() == 0) /* to protect using a particle that has been turned into a star */
                 {
+#ifdef VORONOI
+                  Sp->SphP[target].Metallicity += (1 - w) * METAL_YIELD * (1 - exp(-p));
+                  Sp->SphP[target].MassMetallicity += (1 - w) * METAL_YIELD * (1 - exp(-p)) * Sp->P[target].getMass();
+#else
                   Sp->SphP[target].Metallicity += (1 - w) * METAL_YIELD * (1 - exp(-p));
                   Sp->SphP[target].MassMetallicity = Sp->SphP[target].Metallicity * Sp->P[target].getMass();
+#endif
                 }
             }
+#ifdef VORONOI
+          Sp->P[target].Metallicity = Sp->SphP[target].MassMetallicity / Sp->P[target].getMass();
+#else
           Sp->P[target].Metallicity = Sp->SphP[target].Metallicity;
+#endif
         }
     } /* end of main loop over active gas particles */
 
@@ -271,7 +291,12 @@ void coolsfr::spawn_star_from_sph_particle(simparticles *Sp, int igas, double bi
   /* now change the conserved quantities in the cell in proportion */
   double fac = (Sp->P[igas].getMass() - Sp->P[istar].getMass()) / Sp->P[igas].getMass();
 
+#ifdef VORONOI
+  /* a cell keeps its specific energy, velocity and scalars (AREPO: spawn_star_from_cell()) */
+  gas_scale_mass(Sp, igas, fac);
+#else
   Sp->P[igas].setMass(fac * Sp->P[igas].getMass());
+#endif
 
   return;
 }

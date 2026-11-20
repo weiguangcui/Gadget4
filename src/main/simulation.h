@@ -137,6 +137,9 @@ class sim : public pinning, public test_io_bandwidth
   int check_for_interruption_of_run(void);
   void set_non_standard_physics_for_current_time(void);
   void calculate_non_standard_physics_end_of_step(void);
+#ifdef VORONOI
+  void calculate_non_standard_physics_prior_mesh_construction(void);
+#endif
   integertime find_next_outputtime(integertime ti_curr);
   double measure_cpu_performance(MPI_Comm Communicator);
   double measure_hyper_cube_speed(const char *tag, MPI_Comm Communicator);

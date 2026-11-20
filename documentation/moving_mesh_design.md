@@ -5,7 +5,9 @@ Status: **reviewed by the user on 2026-11-10 (milestone M1)**; decisions are lis
 The skeleton of milestone M2 exists (section 19): the switch, the cell structure, the solver class,
 the options and parameters. Milestone M3 (section 20) ported the finite-volume solver and the 1D mesh,
 milestones M4 and M5 (section 21) the 2D/3D mesh and its hydrodynamics with local timesteps, M6 (section 22) the
-coupling to gravity, M7 (section 23) refinement and derefinement, and M8 (section 24) comoving integration.
+coupling to gravity, M7 (section 23) refinement and derefinement, M8 (section 24) comoving integration, and M9
+(section 25) the interface for baryon models: passive scalars, GADGET-4's cooling and star formation for cells,
+solver-neutral accessors and a generic neighbour search.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -165,7 +167,9 @@ commit.
 | `mesh/voronoi/voronoi_refinement.c`, `voronoi_derefinement.c` | same names, `.cc`        | M7        |
 | `domain/domain_DC_update.c`                  | not ported at first (section 6.3)         | M12?      |
 | `mesh/voronoi/voronoi_1d_spherical.c`        | not ported (D2: later)                    | M11       |
-| `hydro/scalars.c`                            | `hydro/scalars.cc` (advected fields, section 13.1) | M5 |
+| `hydro/scalars.c`                            | `hydro/scalars.cc` (advected fields, section 13.1) | M9 |
+| (none; GADGET-4's `cooling_sfr` is used)     | cell hooks in `mesh/mesh.cc`, `main/run.cc`, `data/simparticles.h` | M9 |
+| (none)                                       | `hydro/gas_access.h`, `hydro/gas_ngb_search.h` (section 13.1, solver-neutral) | M9 |
 | `hydro/mhd.c`, `riemann_hlld.c`              | not ported (D2: later)                    | M11       |
 | `mesh/voronoi/voronoi_utils.c`               | not ported (slicing utilities, unused by the solver) | - |
 | gravity, domain, io, fof, subfind, ngbtree, mpi_utils, init | not ported: GADGET-4's own modules are used | - |
@@ -651,6 +655,7 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   `m·a²·Δu`, as AREPO's `cooling.c` does. Star formation converts or spawns star particles with
   GADGET-4's existing code; a cell that is converted is removed from the gas list, and its volume
   is taken over by neighbours at the next mesh build (AREPO's default without `SFR_KEEP_CELLS`).
+  Done in M9 (section 25).
 - **FoF / SUBFIND.** They use gas `Density`, `Sfr`, thermal energy and `Hsml`. Under `VORONOI` these
   read the cell fields, with the cell radius (section 7) in place of the smoothing length. Done in M10.
 - **Light-cones, merger trees.** Light-cones: see section 8. Merger trees rely on stable IDs;
@@ -677,6 +682,7 @@ New compile-time options (all only meaningful with `VORONOI`):
 | `TREE_BASED_TIMESTEPS` | yes (DECISION 5) | M5 |
 | `READ_MASS_AS_DENSITY_IN_INPUT` | yes | M3 |
 | `REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`, `REFINEMENT_VOLUME_LIMIT`, `JEANS_REFINEMENT=<n>` | yes | M7 |
+| `PASSIVE_SCALARS=<n>` | yes | M9 |
 | `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`, `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_SURFACE_AREA`, `OUTPUT_MESH_FACE_ANGLE`, `OUTPUT_CSND` | yes | as needed |
 | `DOUBLE_STENCIL`, `EXTENDED_GHOST_SEARCH`, `TETRA_INDEX_IN_FACE`, `OPTIMIZE_MESH_MEMORY_FOR_REFINEMENT` | yes | if needed |
 
@@ -734,8 +740,9 @@ guess), `GasSoftFactor` (times the cell radius).
 --------------------------------
 
 Goal: a baryon model (cooling, star formation, feedback, black holes, chemistry) is written once
-and runs with SPH and with the mesh. The rules below are what makes that possible. **Proposal, to be
-confirmed by the user.**
+and runs with SPH and with the mesh. The rules below are what makes that possible. Confirmed as the scope of M9 with
+decision 9 (section 17); implemented in M9 (section 25): items 1 and 2 in `hydro/gas_access.h`, item 3 in
+`hydro/scalars.cc` (`PASSIVE_SCALARS`, and GADGET-4's metallicity), item 4 in `hydro/gas_ngb_search.h`.
 
 1. **Solver-neutral accessors.** Models read and change gas only through a small set of functions
    that exist in both builds: specific internal energy (get, set, add), density, mass, velocity,
@@ -844,6 +851,9 @@ footprint. The measured footprint is reported in M4 and M12.
 | 16 | `OUTPUT_CSND` works without `TREE_BASED_TIMESTEPS`; `OUTPUT_CURLVEL` takes the curl computed with the gradients (AREPO: when the snapshot is written); `voronoi_utils.c`, `write_voronoi_mesh()` and `utils/predicates.c` are not ported (M3 to M5) | not needed by the solver | none |
 | 17 | No random displacement of the box at domain decompositions. AREPO shifts all positions by a random vector at every domain decomposition when `SELFGRAVITY` is on in 3D (`do_box_wrapping()`, unless `DO_NOT_RANDOMIZE_DOMAINCENTER`); GADGET-4's equivalent, `RANDOMIZE_DOMAINCENTER`, cannot be combined with `VORONOI` (section 3.1) (M6) | cell centres of mass and the mesh would have to follow the shift | gravity tree errors are not decorrelated between steps. For comparisons AREPO is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` (section 22) |
 | 18 | Refinement: new cells are inserted into GADGET-4's neighbour tree, which is allocated for `MaxPartSph` cells; the particle storage is not enlarged during the refinement step (AREPO: `domain_resize_storage()`), but a domain decomposition is requested for the next step when less than 10 per cent of it is free; the scratch arrays `trilist` and `volume` of the derefinement are movable blocks (M7) | GADGET-4's tree numbers its nodes after the particles; the storage lies in front of the tree and the mesh in memory | none, unless the cells that want to be split in one step do not fit into the free storage: then as many as fit are split, the others at their next active step (M8) |
+| 19 | Cooling and star formation are GADGET-4's (`cooling_sfr`), not AREPO's (`cooling/cooling.c`, `star_formation/`), also for cells; the hydrodynamical timestep is limited with the star formation rate stored by GADGET-4's model (AREPO recomputes it, `get_starformation_rate()`) (M9) | user decision of 2026-11-10 (section 17, decision 9) | the cooling functions are the same algorithm (Katz et al. 1996); the star-formation models differ: AREPO spawns stars of the target mass from cells above twice the target mass when refinement is on and uses its own density and temperature thresholds, GADGET-4's model converts whole cells. AREPO's `cosmo_box_star_formation_3d` and `galaxy_merger_star_formation_3d` cannot be reproduced |
+| 20 | With `STARFORMATION`, the metallicity of GADGET-4's model is an advected scalar of the cells (M9) | public AREPO has no metals; without advection, metals would not move with the gas | none for AREPO's tests |
+| 21 | `PassiveScalars` is read from the initial conditions if present and set to zero otherwise; AREPO requires the field (M9) | GADGET-4's I/O convention for optional fields | none if the field is given |
 
 
 17. Decisions
@@ -902,6 +912,24 @@ Open, for the user (found in M5 to M7):
     0.3 per cent. Godunov schemes are known to heat cold supersonic flows; public AREPO has no remedy (no entropy switch).
     Options: accept the method's behaviour and compare with AREPO only at this time; check only the earlier output; or
     port an entropy switch for cold flows later (a deviation). The checker is unchanged.
+
+17. `cooling_box_3d` checker (M9 gate): the mean temperatures of the SPH and the mesh run must agree to 1 per cent, and
+    the temperature must be uniform to 1 per cent, at every output. Both hold at 16 of the 17 outputs (differences 1e-4
+    to 2e-3); they fail at t = 18.3 Myr, which falls into the runaway cooling from 4e5 to 1e4 K, where the temperature
+    drops by a factor 30 within two outputs: the mean temperatures differ by 3.0 per cent and the scatter of the mesh run
+    is 1.7 per cent. Cause: the SPH density of the lattice is 0.109 per cent below the true density (kernel estimate),
+    while the mesh density m/V is exact; SPH therefore cools 0.1 per cent more slowly, which the runaway turns into a
+    3 per cent temperature difference. An SPH run with the masses raised by 0.109 per cent agrees with the mesh run to
+    4e-8 to 2e-6 before the runaway, 1e-3 at that output and 5e-6 after it (it then fails only the scatter criterion,
+    because the density scatter of the cells, 7e-4 at the start from the random offsets of the lattice, against 2.4e-4
+    for the SPH estimate, is amplified by the thermal instability). Options: accept; compare the cooling time (e.g. the
+    time at which the mean temperature falls below 1e5 K) instead of the temperature at each output; compare outside
+    the runaway; or start the SPH run from density-matched initial conditions. The checker is unchanged.
+
+18. Open gravity with a periodic mesh box (AREPO's `GRAVITY_NOT_PERIODIC`, section 10) was planned for M9 because
+    `galaxy_merger_star_formation_3d` needs it; that example is no longer a gate (plan, M9). Options: drop it, or
+    design and implement the route of section 10 (a new option that gives the mesh box half the integer range). Not
+    done.
 
 18. M0 results
 ==============
@@ -1380,3 +1408,142 @@ Snapshots of the two codes differ by 9e-4 (density, L1) at a = 0.251, 2.7e-3 at 
 - The zoom test with adiabatic gas (`cosmo_zoom_adiabatic_3d`) is the user's (plan, M8); it needs
   `REFINEMENT_HIGH_RES_GAS`, which is not ported (plan, D2: later or undecided).
 
+
+
+25. M9: interface for baryon models
+===================================
+
+Done 2026-11-20, except the gate of the cooling box (section 17, item 17) and open gravity (item 18), which wait for
+the user.
+
+25.1 What was ported or changed
+-------------------------------
+
+- **Passive scalars** (AREPO: `hydro/scalars.c` and the `MAXSCALARS` branches of the solver). `PASSIVE_SCALARS=<n>` gives
+  each cell n scalars per unit mass (`PScalars`, primitive) and their products with the mass (`PConservedScalars`,
+  conserved), read from and written to the field `PassiveScalars`. All of AREPO's `MAXSCALARS` code is ported: upwind face
+  values with the mass flux (`face_set_scalar_states_and_fluxes()`, with AREPO's normalisation of species), time and space
+  extrapolation with limited gradients (the scalars are entries of the gradient table), the flux limiter, the flux list,
+  the exchange of primitive variables, the update of the primitive variables, the split of a cell in the refinement and
+  the distribution of a dissolved cell in the derefinement, and the scaling when a star is spawned. AREPO's global table
+  of the scalars (`N_Scalar`, `scalar_elements[]`, `ScalarIndex`) stays global (declared in `data/cell_data.h`), because
+  code outside the solver class needs it; `voronoi::init_scalars()` fills it before the gradients are registered, at
+  start-up and when restart files are read.
+- **Cooling and star formation for cells** (GADGET-4's `cooling_sfr`, section 16, item 19). The module calls three
+  functions that now exist for cells as well: `get_utherm_from_entropy()` returns `Utherm`; `set_entropy_from_utherm()`
+  sets `Utherm` and changes `Energy` by `a² m Δu` (AREPO: `cool_cell()`); `set_thermodynamic_variables()` sets the
+  pressure (AREPO: `set_pressure_of_cell()`, which now calls it). The only other changes to the module, all behind
+  `VORONOI`: the SPH-only `DtEntropy` is not touched for cells, the metal yield goes into the conserved metal mass (below),
+  and a spawned star scales momentum, energy and scalars of its cell. Star
+  formation turns cells into stars at the start of a synchronization point, before the mesh is built
+  (`sim::calculate_non_standard_physics_prior_mesh_construction()`, AREPO's place and name); for SPH it stays at the end
+  of the step. Both orders use the star formation rate computed at the start of the step that has just ended.
+  `voronoi::remove_cells_converted_into_stars()` then does what AREPO does in `convert_cell_into_star()` and
+  `make_star()`: it removes the connections of the cell and takes it out of the hydrodynamical time bins; the list of
+  active cells is compacted, because GADGET-4's loops over it do not skip removed entries. The volume of the cell goes to
+  its neighbours when the mesh is built; the star stays in the gas part of the particle array until the next domain
+  decomposition, where GADGET-4 moves it out, and the mesh code skips it as AREPO's does (type check). With
+  `STARFORMATION`, the hydrodynamical timestep is limited to 0.1 of the gas consumption time (AREPO's `USE_SFR` branch),
+  the refinement splits the star formation rate with the mass, the star formation rate per time bin (`TimeBinSfr`, used
+  for `sfr.txt`) moves with a cell that changes its time bin (AREPO's `timebin_move_sfr()`), and the metallicity is an
+  advected scalar (item 20). Because star formation now acts between the two flux half-steps, when the conserved metal
+  mass of a cell already contains the fluxes of the first half-step, the metal yield is added to the conserved metal mass
+  of a cell (and to its metallicity), instead of the metal mass being set from the metallicity as for SPH particles; a
+  star takes the metal mass fraction of its cell. Star formation in 1D and with `VORONOI_STATIC_MESH` is refused (the 1D
+  mesh needs all particles of the gas part to be cells, and a static mesh would keep a cell turned into a star).
+- **Solver-neutral accessors** (`hydro/gas_access.h`, section 13.1, items 1 and 2): `gas_get_utherm()`,
+  `gas_set_utherm()`, `gas_add_utherm()`, `gas_get_density()`, `gas_get_pressure()`, `gas_get_sound_speed()`,
+  `gas_get_size()` (smoothing length or cell radius), `gas_scale_mass()` (removes a fraction of the mass at fixed specific
+  quantities), `gas_add_momentum()` (with the matching change of the total energy of a cell), and
+  `gas_update_tree_bounds()`, which a model must call (on all ranks) after it has kicked or heated gas elements outside
+  their active step, so that the velocity and sound-speed bounds of the neighbour tree include them; it uses a new public
+  function of the neighbour tree, `ngbtree::update_velocities_of_list()`, built from the calls of `update_velocities()`
+  and not used by GADGET-4's own code. They compile in both builds; the `hydro` build directory now exists in SPH builds
+  as well, for the checks of these headers.
+- **Generic neighbour search** (`hydro/gas_ngb_search.h`, item 4): a class template on GADGET-4's generic communication
+  pattern; a model supplies its input and output structures and a function that is called for every gas element within
+  the search radius, on the rank that stores it (so that it may change it). The node test is that of the SPH density loop
+  (periodic and non-periodic boxes); search spheres that reach other ranks are exported as in `TREE_BASED_TIMESTEPS`.
+  `run()` first resets the top-level leaves of ranks on other shared-memory nodes, which an SPH loop may have left
+  pointing to fetched tree nodes (as the SPH density loop does at its start); this path needs more than one compute node
+  and is not tested here.
+
+25.2 Gate: passive scalars
+--------------------------
+
+Two new tests (`~/mm-reference/extra-examples/`), run with AREPO and GADGET-4 on the same initial conditions. The limits
+of `scalar_advection_2d` for phase and amplitude were set from AREPO's runs before GADGET-4 was run.
+
+`scalar_advection_2d`: uniform flow with velocity (1, 0.5) in a periodic unit square (64² cells, 4 ranks); scalar 0 is a
+wave 1 + 0.5 sin(2π(x + y)), scalar 1 is 1 everywhere; t = 0 to 2, after which the wave is back in place. With a moving
+mesh the cells move with the gas, so the scalars are carried by the mesh; with a static mesh (`VORONOI_STATIC_MESH`) they
+cross the faces with the fluxes.
+
+| at t = 2 | AREPO | GADGET-4 | limit |
+|---|---|---|---|
+| moving mesh: phase error of the wave / amplitude ratio | 1.4e-9 rad / 1.000000 | 1.4e-9 rad / 1.000000 | 1e-6 / 0.9999 |
+| static mesh: phase error / amplitude ratio | -6.80e-3 rad / 0.99633 | -6.80e-3 rad / 0.99633 | 1e-2 / 0.99 |
+| conservation of mass and of mass times scalar (relative) | ≤ 3e-16 | ≤ 3e-16 | 1e-10 |
+| largest deviation of scalar 1 from 1 | 0 | 0 | 1e-10 |
+| difference of the scalars between the codes (L1) | | 1.2e-14 (moving), 3.5e-14 (static) | |
+
+`scalar_refine_3d`: `sedov_refine_3d` (32³ cells, 8 ranks, cells split above 1.2 and merged below 0.3 initial cell masses)
+with a dye (scalar 0 = 1 within 0.15 of the explosion centre) and a constant scalar.
+
+| at t = 0.04 | AREPO | GADGET-4 |
+|---|---|---|
+| cells split / merged | 1751 / 3 | 1789 / 3 |
+| conservation of mass and of mass times scalar (relative, every output) | ≤ 1e-16 | ≤ 1.1e-16 |
+| largest deviation of scalar 1 from 1 | 0 | 0 |
+| mass-weighted mean radius of the dye | 0.235680 | 0.235773 |
+
+Both codes pass both checkers. (Derefinement draws random numbers, so the codes cannot agree cell by cell in the second
+test.)
+
+25.3 Gate: cooling box (not passed as written; section 17, item 17)
+-------------------------------------------------------------------
+
+`cooling_box_3d` (new, `~/mm-reference/extra-examples/`): a periodic box of 10 kpc with gas at rest, n_H = 0.1 cm⁻³,
+T = 1e6 K, 16³ elements on a lattice with random offsets of 1e-3 spacings, cooled by GADGET-4's cooling (collisional; no
+UV background without comoving integration), the same fixed timestep (0.19 Myr) in both runs, 4 ranks; `run.py` runs
+SPH and mesh, `check.py` compares them.
+
+| t [Myr] | T SPH [K] | T mesh [K] | difference | SPH with density matched: difference |
+|---|---|---|---|---|
+| 3.1 | 8.8161e5 | 8.8148e5 | -1.5e-4 | 3.9e-8 |
+| 15.3 | 3.7253e5 | 3.7167e5 | -2.3e-3 | -1.7e-6 |
+| 18.3 | 8.572e4 | 8.312e4 | **-3.0e-2** | 9.6e-4 |
+| 21.4 | 1.0358e4 | 1.0356e4 | -2.0e-4 | 2.1e-5 |
+| 48.9 | 9397.3 | 9396.9 | -4.8e-5 | 5.5e-6 |
+
+The criterion (1 per cent) holds at 16 of 17 outputs and fails at 18.3 Myr, during the runaway cooling; the scatter of the
+temperature among the cells is 1.7 per cent there (limit 1 per cent; SPH: 0.8 per cent). The difference comes from the
+SPH density estimate, which is 0.109 per cent too low on this lattice (the mesh density is exact to 5e-7): with masses
+raised by that amount, the SPH run agrees with the mesh run to 4e-8 to 2e-6 outside the runaway. The coupling of the
+cells to the cooling is therefore correct; the decision on the criterion is the user's.
+
+25.4 Further checks
+-------------------
+
+| Check | Result |
+|-------|--------|
+| star formation, `sfr_box_3d` (as the cooling box, n_H = 100 cm⁻³, GADGET-4's model; not a gate) | stellar mass fraction at 49 Myr: SPH 0.4451, mesh 0.4449, agreeing to 0.25 per cent at every output; 1825 of 4096 cells turned into stars; gas plus stellar mass conserved to 3e-16 in both |
+| the same with refinement (cells split above 0.9 initial masses), one passive scalar | 4096 cells split into 8192, 3543 turned into stars; stellar fraction 0.431; mass conserved to 3e-16 |
+| the same with a target mass 1000 times too small (by mistake) | refined to 1.6 million cells in 88 steps with star formation running, without error |
+| restart, interrupted twice: `scalar_refine_3d` (8 ranks) and `sfr_box_3d` mesh (4 ranks) | all later snapshots bitwise identical |
+| SPH regression (`G2-gassphere`, switch off) | bitwise identical |
+| SPH `sfr_box_3d` (cooling and star formation, switch off) against a build of the previous commit | bitwise identical |
+| `wave_1d`, `yee_2d`, `sedov_refine_3d`, `zeldovich_3d`, `evrard_3d` again, on their earlier initial conditions | identical to the earlier runs (L1 difference 0) |
+| review of the M9 changes by five independent reviewers (scalars against AREPO, star formation for cells, SPH safety and project rules, the two headers, start-up/I/O/restart), each finding checked by a second, adversarial reviewer | 7 findings confirmed and fixed: metal mass rebuilt from a stale metallicity (found by three reviewers), `TimeBinSfr` not moved with the time bin, `VORONOI_STATIC_MESH` with star formation, tree bounds after kicks of inactive elements, fetched top-level leaves in multi-node SPH runs, a missing header guard in `defines_extra`, a stale sentence in the option documentation; 6 findings refuted |
+| metal conservation (scratch build with `METAL_YIELD` 0; `sfr_box_3d` with a compressive flow of 200 km/s and a metallicity gradient) | total metal mass of gas and stars: changes by up to 2.2 per cent before the fix, conserved to 2e-16 after it |
+| `TimeBinSfr` against the sum of the cell rates at every step (same run, temporary check) | up to 1.0 per cent apart before the fix, 8e-16 after it |
+| `gas_ngb_search` against a brute-force search over all ranks (temporary test code, not committed): SPH `G2-gassphere` (non-periodic, 4 ranks, 42 neighbours per centre) and `scalar_refine_3d` (periodic, 8 ranks, after 0, 7 and 40 steps with refinement) | neighbour counts and the elements found exact, mass sums to 6e-16 |
+
+25.5 Points for the next milestones
+-----------------------------------
+
+- AREPO's own star-formation model (`star_formation/sfr_eEOS.c`, spawning stars of the target mass from cells) and its
+  `SFR_KEEP_CELLS` are not ported (section 16, item 19); a model that should behave as AREPO's would need them.
+- `gas_access.h` has no function that adds mass with given velocity, energy and scalars (stellar mass return, wind
+  recoupling); it is to be added with the first model that needs it, with a test.
+- FoF, SUBFIND and light-cones with cells: M10.

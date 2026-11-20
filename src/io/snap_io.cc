@@ -145,6 +145,12 @@ void snap_io::init_basic(simparticles *Sp_ptr)
   init_field("FACA", "MaxFaceAngle", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].MaxFaceAngle, NULL,
              GAS_ONLY, 0, 0., 0., 0., 0., 0., 0.);
 #endif
+
+#ifdef PASSIVE_SCALARS
+  /* the scalars per unit mass; read from the initial conditions if present (zero otherwise), as in AREPO */
+  init_field("PASS", "PassiveScalars", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, PASSIVE_SCALARS, A_SPHP,
+             &Sp->SphP[0].PScalars[0], NULL, GAS_ONLY, 0, 0., 0., 0., 0., 0., 0.);
+#endif
 #endif /* #ifdef VORONOI */
 
 #ifdef OUTPUT_ACCELERATION

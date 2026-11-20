@@ -745,7 +745,8 @@ cells. Simulations with gas in a periodic box can therefore be run in
 any dimension, in 2D and 3D on any number of MPI ranks, in static and
 in comoving coordinates (the 1D mesh runs on one rank and needs
 `FORCE_EQUAL_TIMESTEPS`, and refinement works in 2D and 3D only, as in
-AREPO).
+AREPO). Passive scalars (`PASSIVE_SCALARS`) are ported, and GADGET-4's
+`COOLING` and `STARFORMATION` act on cells (star formation not in 1D).
 The entries below describe the intended behaviour.
 
 The script `tools/arepo_to_gadget4.py` translates the `Config.sh` and
@@ -769,11 +770,13 @@ options, `INITIAL_CONDITIONS_CONTAIN_ENTROPY`, `OUTPUT_ENTROPY`,
 `LEAN` or `RANDOMIZE_DOMAINCENTER`. In 2D and 3D the code needs the
 GMP library for exact geometric predicates. With `TWODIMS` or
 `ONEDIMS` the mesh is two- or one-dimensional. For the time being,
-`VORONOI` can also not be combined with `COOLING`, `FOF`, `LIGHTCONE`,
-`ADAPTIVE_HYDRO_SOFTENING`, `ISOTHERM_EQS` and the stretched boxes
-(`LONG_X_BITS` etc.); these restrictions are lifted as the port
-proceeds. With `ONEDIMS`, `FORCE_EQUAL_TIMESTEPS` is required, because
-the 1D mesh always contains all cells.
+`VORONOI` can also not be combined with `FOF`, `LIGHTCONE`,
+`ISOTHERM_EQS` and the stretched boxes (`LONG_X_BITS` etc.); these
+restrictions are lifted as the port proceeds. With `ONEDIMS`,
+`FORCE_EQUAL_TIMESTEPS` is required, because the 1D mesh always
+contains all cells. `STARFORMATION` cannot be combined with `ONEDIMS`
+or with `VORONOI_STATIC_MESH` (a cell turned into a star would stay in
+the mesh).
 
 -------
 
@@ -864,6 +867,17 @@ refined if its Jeans length is smaller than the given number of cell
 diameters (with `RefinementCriterion` 2), and derefined only if it is
 resolved by 1.5 times this number (with `DerefinementCriterion` 2).
 Requires `REFINEMENT_SPLIT_CELLS` and `SELFGRAVITY`.
+
+-------
+
+**PASSIVE_SCALARS** = 3
+
+Number of passive scalar fields that are advected with the gas. Each
+cell carries the scalars per unit mass (field `PassiveScalars` in the
+initial conditions and in the snapshots) and the scalars times the mass;
+the latter are exchanged with the mass flux over the faces, so that the
+total of each scalar times mass is conserved. Refinement and
+derefinement split and merge them. Requires `VORONOI`.
 
 -------
 

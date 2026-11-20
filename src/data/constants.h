@@ -353,10 +353,6 @@
 #error "VORONOI cannot be used together with FOF and SUBFIND yet"
 #endif
 
-#if defined(COOLING)
-#error "VORONOI cannot be used together with COOLING and STARFORMATION yet"
-#endif
-
 #if defined(ISOTHERM_EQS)
 #error "VORONOI cannot be used together with ISOTHERM_EQS yet"
 #endif
@@ -379,6 +375,16 @@
 #error "VORONOI with ONEDIMS requires FORCE_EQUAL_TIMESTEPS"
 #endif
 
+/* the 1D mesh requires that all particles in the gas part of the particle array are cells */
+#if defined(ONEDIMS) && defined(STARFORMATION)
+#error "VORONOI: star formation is not available in 1D (ONEDIMS)"
+#endif
+
+/* a static mesh is kept from one synchronization point to the next: a cell turned into a star would stay in it */
+#if defined(VORONOI_STATIC_MESH) && defined(STARFORMATION)
+#error "VORONOI: star formation cannot be combined with VORONOI_STATIC_MESH"
+#endif
+
 /* as in AREPO (main/allvars.h): if gradients are written to snapshots, they are computed anew right before the output,
  * so that they belong to the state that is written */
 #if defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) || defined(OUTPUT_VELOCITY_GRADIENT) || \
@@ -398,7 +404,8 @@
     defined(REFINEMENT_SPLIT_CELLS) || defined(REFINEMENT_MERGE_CELLS) || defined(REFINEMENT_VOLUME_LIMIT) ||                     \
     defined(JEANS_REFINEMENT) || defined(READ_MASS_AS_DENSITY_IN_INPUT) || defined(OUTPUT_CENTER_OF_MASS) ||                      \
     defined(OUTPUT_VOLUME) || defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) ||                            \
-    defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE) || defined(OUTPUT_CSND)
+    defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE) || defined(OUTPUT_CSND) || \
+    defined(PASSIVE_SCALARS)
 #error "The moving-mesh options require VORONOI"
 #endif
 

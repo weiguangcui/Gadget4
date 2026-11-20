@@ -245,6 +245,8 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
     Test definition: `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/`.
     The Santa Barbara cluster is not needed (user, 2026-11-10).
 - [ ] **M9 Interface for baryon models** (design document, section 13.1), plus open gravity with a periodic mesh box.
+  Implemented 2026-11-20 (design document, section 25); the scalar gate passes; the cooling-box gate and open gravity
+  wait for the user (design document, section 17, items 17 and 18).
   Confirmed by the user on 2026-11-10: the mesh is made compatible with GADGET-4's existing cooling and
   star-formation module; the user adds further baryon models later and wants them to work the same way
   with SPH and with the mesh; tests use adiabatic gas only.
@@ -677,3 +679,40 @@ Details: design document, section 24.
 - Further: a cosmological box with gas from N-GenIC (`GENERATE_GAS_IN_ICS`) with refinement runs to z = 3; restart
   bitwise identical.
 
+### 2026-11-20: M9 Interface for baryon models
+
+Details: design document, section 25.
+
+- Passive scalars (`PASSIVE_SCALARS`, AREPO's `hydro/scalars.c` and all `MAXSCALARS` branches of solver, exchange,
+  refinement and derefinement). With `STARFORMATION`, the metallicity of GADGET-4's model is an advected scalar.
+- GADGET-4's cooling and star formation act on cells: cell versions of `set_entropy_from_utherm()` (sets `Utherm`, adds
+  `a^2 m du` to `Energy`) and `set_thermodynamic_variables()`; cells are turned into stars before the mesh is built
+  (AREPO's order) and then removed from connectivity and time bins; star-formation timestep limit; `COOLING` no longer
+  refused with `VORONOI`.
+- Solver-neutral accessors `src/hydro/gas_access.h` and a generic neighbour search `src/hydro/gas_ngb_search.h` (both
+  builds; the search tested exact against brute force in an SPH and a mesh build, with temporary test code).
+- New tests (also as `examples/`): `scalar_advection_2d`, `scalar_refine_3d` (gates, both codes), `cooling_box_3d`
+  (gate, SPH against mesh), `sfr_box_3d` (smoke test).
+
+**Gates.**
+
+| Gate | Result |
+|------|--------|
+| advected scalar conserved and moving with the gas (`scalar_advection_2d`, moving and static mesh) | pass in both codes, identical numbers; scalars of the codes differ by 1e-14 |
+| scalar conserved through refinement and derefinement (`scalar_refine_3d`) | pass in both codes; mass times scalar conserved to 1e-16 |
+| cooling box: same temperature evolution with SPH and with the mesh (`cooling_box_3d`) | **fails at 1 of 17 outputs** (runaway cooling: 3 per cent, limit 1 per cent), caused by the 0.1 per cent low SPH density estimate; agreement 1e-6 with density-matched SPH (decision needed, below) |
+
+**Review.** Five independent reviewers with one adversarial verifier each: 7 findings confirmed and fixed (the most
+important: star formation rebuilt the metal mass of a cell from a stale metallicity, losing up to 2 per cent of the
+metals in a test with flows; now conserved to 2e-16; and the star formation rate per time bin did not follow cells that
+change their bin), 6 refuted.
+
+**Further checks.** Star formation: stellar fraction of mesh and SPH agree to 0.25 per cent; with refinement and a
+passive scalar it runs and conserves mass. Restart bitwise identical (scalars with refinement; cooling and star
+formation). SPH regression bitwise identical, and the SPH star-forming box bitwise identical to the previous commit.
+Five earlier tests rerun: identical to their earlier runs.
+
+**Open, needs the user.**
+- `cooling_box_3d` criterion (design document, section 17, item 17).
+- Open gravity with a periodic mesh box (item 18): only `galaxy_merger_star_formation_3d` needed it, which is no longer a
+  gate. Drop, or implement?

@@ -392,12 +392,16 @@ INCL    += debug_md5/Md5.h
 endif
 
 
+# solver-neutral interface for baryon models (SPH and VORONOI)
+SUBDIRS += hydro
+INCL    += hydro/gas_access.h hydro/gas_ngb_search.h
+
 # moving-mesh hydrodynamics (ported from AREPO): replaces SPH, hence no SPH density/force code is compiled.
 # (The tree-based timestep walk of the SPH class returns for cells together with TREE_BASED_TIMESTEPS.)
 ifeq (VORONOI,$(findstring VORONOI,$(CONFIGVARS)))
 OBJS    := $(filter-out sph/density.o sph/hydra.o sph/init_entropy.o sph/artificial_viscosity.o \
                         time_integration/timestep_treebased.o, $(OBJS))
-SUBDIRS += mesh mesh/voronoi hydro
+SUBDIRS += mesh mesh/voronoi
 OBJS    += mesh/mesh.o mesh/set_vertex_velocities.o mesh/timestep_treebased.o \
            mesh/refinement.o mesh/criterion_refinement.o mesh/criterion_derefinement.o \
            mesh/voronoi/voronoi_refinement.o mesh/voronoi/voronoi_derefinement.o \
@@ -407,7 +411,7 @@ OBJS    += mesh/mesh.o mesh/set_vertex_velocities.o mesh/timestep_treebased.o \
            mesh/voronoi/voronoi_ghost_search.o mesh/voronoi/voronoi_dynamic_update.o \
            mesh/voronoi/voronoi_check.o mesh/voronoi/voronoi_gradients_lsf.o \
            hydro/finite_volume_solver.o hydro/gradients.o hydro/riemann.o hydro/riemann_hllc.o \
-           hydro/update_primitive_variables.o
+           hydro/update_primitive_variables.o hydro/scalars.o
 INCL    += data/cell_data.h mesh/mesh.h mesh/voronoi/voronoi.h
 endif
 
