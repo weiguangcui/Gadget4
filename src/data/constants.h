@@ -380,6 +380,17 @@
 #error "VORONOI: star formation is not available in 1D (ONEDIMS)"
 #endif
 
+/* GRAVITY_TALLBOX makes the integer distance function non-periodic in one dimension, also for the mesh code */
+#if defined(GRAVITY_TALLBOX)
+#error "VORONOI cannot be used together with GRAVITY_TALLBOX"
+#endif
+
+/* open gravity in the periodic box of the cells (AREPO's GRAVITY_NOT_PERIODIC): only the tree and direct summation are
+ * ported; the periodic PM and the FMM need their own changes */
+#if defined(GRAVITY_NOT_PERIODIC) && (defined(PMGRID) || defined(FMM))
+#error "GRAVITY_NOT_PERIODIC cannot be combined with PMGRID or FMM yet"
+#endif
+
 /* a static mesh is kept from one synchronization point to the next: a cell turned into a star would stay in it */
 #if defined(VORONOI_STATIC_MESH) && defined(STARFORMATION)
 #error "VORONOI: star formation cannot be combined with VORONOI_STATIC_MESH"
@@ -405,7 +416,7 @@
     defined(JEANS_REFINEMENT) || defined(READ_MASS_AS_DENSITY_IN_INPUT) || defined(OUTPUT_CENTER_OF_MASS) ||                      \
     defined(OUTPUT_VOLUME) || defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) ||                            \
     defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE) || defined(OUTPUT_CSND) || \
-    defined(PASSIVE_SCALARS)
+    defined(PASSIVE_SCALARS) || defined(GRAVITY_NOT_PERIODIC)
 #error "The moving-mesh options require VORONOI"
 #endif
 

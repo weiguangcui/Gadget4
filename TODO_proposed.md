@@ -244,9 +244,9 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
     The user runs it for both codes on a larger server after the full implementation (decided 2026-11-10).
     Test definition: `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/`.
     The Santa Barbara cluster is not needed (user, 2026-11-10).
-- [ ] **M9 Interface for baryon models** (design document, section 13.1), plus open gravity with a periodic mesh box.
-  Implemented 2026-11-20 (design document, section 25); the scalar gate passes; the cooling-box gate and open gravity
-  wait for the user (design document, section 17, items 17 and 18).
+- [x] **M9 Interface for baryon models** (design document, section 13.1), plus open gravity with a periodic mesh box.
+  Done 2026-11-21 (design document, section 25): all gates pass, the cooling box with the criteria decided by the user;
+  open gravity added on the user's decision (`GRAVITY_NOT_PERIODIC`, gate `evrard_open_3d`).
   Confirmed by the user on 2026-11-10: the mesh is made compatible with GADGET-4's existing cooling and
   star-formation module; the user adds further baryon models later and wants them to work the same way
   with SPH and with the mesh; tests use adiabatic gas only.
@@ -260,6 +260,9 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
     Use those AREPO-made ICs for both codes unless `ADDBACKGROUNDGRID` is ported.
 - [ ] **M10 Analysis compatibility.** FoF/SUBFIND, lightcones and merger trees work on mesh runs.
 - [ ] **M11 Optional features** (per D2). MHD gates: `alfven_wave_1d`, `mhd_shocktube_1d`, `current_sheet_2d`.
+  Scope decided by the user on 2026-11-21: `REFINEMENT_HIGH_RES_GAS` (needed by `cosmo_zoom_adiabatic_3d`), MHD,
+  `ONEDIMS_SPHERICAL` (`polytrope_1d_spherical`) and `OPTIMIZE_MEMORY_USAGE`. (`mhd_shocktube_1d` needs reflective
+  boundaries, which are not ported.)
 - [ ] **M12 Performance.**
   - Compare wall-clock time and memory per cell with AREPO on the same problem.
   - Measure strong scaling.
@@ -712,7 +715,15 @@ passive scalar it runs and conserves mass. Restart bitwise identical (scalars wi
 formation). SPH regression bitwise identical, and the SPH star-forming box bitwise identical to the previous commit.
 Five earlier tests rerun: identical to their earlier runs.
 
-**Open, needs the user.**
-- `cooling_box_3d` criterion (design document, section 17, item 17).
-- Open gravity with a periodic mesh box (item 18): only `galaxy_merger_star_formation_3d` needed it, which is no longer a
-  gate. Drop, or implement?
+**Decisions of the user, 2026-11-21** (design document, section 17, decisions 19 to 22):
+- `cooling_box_3d`: compare cooling times (mean temperature below 1e5 K, 1 per cent) and test temperatures only outside
+  the runaway. With dense outputs during the runaway: cooling times 18.261 / 18.248 Myr (7e-4 apart): **passed**.
+- `sedov_3d`, `evrard_3d`, `zeldovich_3d`: the criteria that both codes failed are replaced by agreement with AREPO's run
+  (density maximum 1 per cent; energy change 0.01 |E_pot|; density error at a = 0.398 0.01). All three pass in both codes
+  (differences 3e-9, 0.0018, 7e-4), also the variants (static mesh, HLLC, equal timesteps).
+- Open gravity with a periodic mesh box: implemented as AREPO does it (`GRAVITY_NOT_PERIODIC`: true distances in the
+  gravity code only, no Ewald; not with `PMGRID`, FMM, comoving integration). New gate `evrard_open_3d` (Evrard collapse
+  off the box centre): t = 0 accelerations against an open direct sum, median 5.0e-4 (AREPO 7.1e-4), every cell where
+  open and periodic sums differ closer to the open one; energy change 0.2346 against AREPO's 0.2340: **passed**. The
+  same run with periodic gravity fails the force test.
+- M11: `REFINEMENT_HIGH_RES_GAS`, MHD, `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE`.

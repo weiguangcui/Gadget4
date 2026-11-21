@@ -61,3 +61,6 @@ make -j 8 DIR=examples/scalar_advection_2d
 make -j 8 DIR=examples/scalar_refine_3d
 make -j 8 DIR=examples/cooling_box_3d
 make -j 8 DIR=examples/sfr_box_3d
+
+# Moving-mesh hydrodynamics with open gravity in the periodic box of the cells (GRAVITY_NOT_PERIODIC); see its README.md.
+make -j 8 DIR=examples/evrard_open_3d

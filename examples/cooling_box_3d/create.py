@@ -2,7 +2,7 @@
 
 Uniform gas at rest in a periodic box of 10 kpc, hydrogen density n_H = 0.1 cm^-3, temperature 1e6 K (fully ionized),
 16^3 gas elements on a lattice with random offsets of 1e-3 lattice spacings (fixed seed), equal masses. Units: kpc,
-1e10 Msun, km/s. The same file is used for the SPH and the mesh run.
+1e10 Msun, km/s. The same file is used for the SPH and the mesh run. Also writes the list of output times (outputs.txt).
 
 usage: python3 create.py <directory> [create_figures] [n]
 """
@@ -49,4 +49,12 @@ with h5py.File(d + "/IC.hdf5", "w") as f:
     p["Masses"] = np.full(N, rho * L**3 / N)
     p["InternalEnergy"] = np.full(N, u0)
     p["ParticleIDs"] = np.arange(1, N + 1, dtype=np.uint64)
-print("cooling_box_3d/create.py: %d gas elements, rho=%g, u=%g (code units)" % (N, rho, u0))
+# output times (outputs.txt): every 0.003125 (3.06 Myr) from 0 to 0.05, and at every second step (0.000390625 = 0.38 Myr; the fixed
+# timestep of the runs is 0.19 Myr, and GADGET-4 needs output spacings above it) from 0.015625 to 0.021875, where the runaway
+# cooling through 1e5 K happens; all on the output grid
+times = set(np.round(np.arange(0, 17) * 0.003125, 12)) | set(np.round(0.015625 + np.arange(0, 17) * 0.000390625, 12))
+with open(d + "/outputs.txt", "w") as f:
+    for t in sorted(times):
+        f.write("%.12g\n" % t)
+
+print("cooling_box_3d/create.py: %d gas elements, rho=%g, u=%g (code units), %d output times" % (N, rho, u0, len(times)))

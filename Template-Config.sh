@@ -101,6 +101,7 @@ SELFGRAVITY                                   # switch to enable self-gravity of
 #REFINEMENT_VOLUME_LIMIT                      # limit the volume of cells and the volume difference between neighbouring cells
 #JEANS_REFINEMENT=4                           # additional refinement criterion: the Jeans length is resolved by at least this number of cells
 #PASSIVE_SCALARS=3                            # number of passive scalar fields advected with the gas (cells only)
+#GRAVITY_NOT_PERIODIC                         # open (non-periodic) gravity in the periodic box of the cells (AREPO's option)
 #READ_MASS_AS_DENSITY_IN_INPUT               # the mass field of gas in the initial conditions holds the density
 #OUTPUT_CENTER_OF_MASS                        # output centre of mass of cells (the coordinates are those of the mesh-generating points)
 #OUTPUT_VOLUME                                # output volume of cells

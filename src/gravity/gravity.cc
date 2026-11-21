@@ -85,7 +85,7 @@ void sim::compute_grav_accelerations(int timebin)
 
 #else /* here no PM acceleration is used */
 
-#if defined(PERIODIC)
+#if defined(PERIODIC) && !defined(GRAVITY_NOT_PERIODIC) /* (open gravity in the periodic box of the cells: no Ewald correction) */
       GravTree.DoEwald = 1; /* periodic boundaries with Ewald summation */
 #endif
 

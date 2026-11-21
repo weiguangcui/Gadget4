@@ -123,7 +123,11 @@ inline void gwalk::evaluate_particle_particle_interaction(const pinfo &pdat, con
 #endif
 
   vector<MyReal> dxyz;
+#ifdef GRAVITY_NOT_PERIODIC
+  Tp->open_gravity_intpos_to_pos(intpos, pdat.intpos, dxyz.da); /* open gravity: true distance, no periodic image */
+#else
   Tp->nearest_image_intpos_to_pos(intpos, pdat.intpos, dxyz.da);
+#endif
 
   MyReal r2   = dxyz.r2();
   MyReal r    = sqrt(r2);
@@ -175,7 +179,11 @@ inline int gwalk::evaluate_particle_node_opening_criterion_and_interaction(const
 
 #if defined(PMGRID) || !defined(TREE_NO_SAFETY_BOX)
   MyIntPosType dist[3];
+#ifdef GRAVITY_NOT_PERIODIC
+  Tp->open_gravity_intpos_to_absolute_intdist(nop->center.da, pdat.intpos, dist);
+#else
   Tp->nearest_image_intpos_to_absolute_intdist(nop->center.da, pdat.intpos, dist);
+#endif
 #endif
 
 #ifndef TREE_NO_SAFETY_BOX
@@ -225,7 +233,11 @@ inline int gwalk::evaluate_particle_node_opening_criterion_and_interaction(const
 
   /* converts the integer distance to floating point */
   vector<MyReal> dxyz;
+#ifdef GRAVITY_NOT_PERIODIC
+  Tp->open_gravity_intpos_to_pos(nop->s.da, pdat.intpos, dxyz.da); /* open gravity: true distance, no periodic image */
+#else
   Tp->nearest_image_intpos_to_pos(nop->s.da, pdat.intpos, dxyz.da);
+#endif
 
   MyReal r2 = dxyz.r2();
 

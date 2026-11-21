@@ -17,11 +17,14 @@ conditions.
   at exactly the same times.
 - `check.py`: in every snapshot, the cell volumes add up to the box volume and mass, momentum and energy are conserved,
   all to a relative 1e-12. In the last snapshot, the density maximum of the spherically averaged profile lies within 2
-  cell sizes of the analytic shock radius and exceeds twice the initial density (analytic jump: 4), and the gas more
-  than 3 cell sizes ahead of the shock is undisturbed to 1e-3.
-- **Open point.** The minimum of 2 for the density maximum was chosen before the first run and is too high for this
-  resolution: AREPO's reference run reaches 1.85 and GADGET-4 the same, so both fail this one criterion and pass all
-  others. The criterion is left as it was until the author of the test plan decides how to change it.
+  cell sizes of the analytic shock radius and agrees with that of AREPO's run of the same test to 1 per cent, and the
+  gas more than 3 cell sizes ahead of the shock is undisturbed to 1e-3. AREPO's run is found from the name of the run
+  directory (`~/mm-reference/arepo-351aa81/arepo/run/examples/sedov_3d`, or `.../run/variants/<name>` for a variant)
+  or given by the environment variable `AREPO_REFERENCE_RUN`.
+- The comparison with AREPO replaces the first criterion "the density maximum exceeds twice the initial density",
+  which neither code met at this resolution (1.85 in both; the analytic jump of 4 is smeared over the cells that
+  resolve the blast). Decided by the author of the test plan on 2026-11-21 (`documentation/moving_mesh_design.md`,
+  section 17, decision 19). Both codes pass; their density maxima differ by 3e-9.
 
 Run (the reference runs use 8 MPI ranks; about 25 s):
 

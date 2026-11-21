@@ -243,7 +243,15 @@ void sim::begrun1(const char *parameterFile)
 
 #if((!defined(PMGRID) || (defined(PMGRID) && defined(TREEPM_NOTIMESPLIT))) && defined(SELFGRAVITY) && defined(PERIODIC)) || \
     defined(FORCETEST)
+#ifndef GRAVITY_NOT_PERIODIC /* open gravity in the periodic box of the cells needs no Ewald correction */
   Ewald.ewald_init();
+#endif
+#endif
+
+#ifdef GRAVITY_NOT_PERIODIC
+  /* the 'big sphere' term of comoving integration with open boundaries (AREPO: accel.c) is not ported */
+  if(All.ComovingIntegrationOn)
+    Terminate("GRAVITY_NOT_PERIODIC cannot be used with comoving integration yet");
 #endif
 
   init_rng(ThisTask);

@@ -574,10 +574,12 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
 - **Open gravity in a periodic mesh box** (AREPO's `GRAVITY_NOT_PERIODIC`). GADGET-4 has no such
   mode: with `PERIODIC` its gravity is periodic, and its non-periodic mode relies on all particles
   lying within half the integer range so that nearest-image differences are true differences. A
-  gas-filled periodic box violates that. **Open problem, needed only for M9**
-  (`galaxy_merger_star_formation_3d`). Proposed route: give the mesh box half the integer range per
-  dimension under a new option, so that non-periodic gravity sees true distances while the mesh
-  code applies its own periodic images. To be designed in detail before M9.
+  gas-filled periodic box violates that. The route first proposed here (give the mesh box half the
+  integer range) was replaced in M9 by AREPO's own approach, which is far less invasive (section 25.6):
+  positions stay periodic for storage, mesh and domain, and only the gravity code takes true
+  differences of the stored positions (AREPO: `GRAVITY_NEAREST_X(x) = x`). This works because
+  GADGET-4's tree is tied to the box: its root covers exactly the box and is always opened, so no
+  node straddles a face of the box.
 
 
 11. Boundaries, dimensions, vacuum
@@ -854,6 +856,7 @@ footprint. The measured footprint is reported in M4 and M12.
 | 19 | Cooling and star formation are GADGET-4's (`cooling_sfr`), not AREPO's (`cooling/cooling.c`, `star_formation/`), also for cells; the hydrodynamical timestep is limited with the star formation rate stored by GADGET-4's model (AREPO recomputes it, `get_starformation_rate()`) (M9) | user decision of 2026-11-10 (section 17, decision 9) | the cooling functions are the same algorithm (Katz et al. 1996); the star-formation models differ: AREPO spawns stars of the target mass from cells above twice the target mass when refinement is on and uses its own density and temperature thresholds, GADGET-4's model converts whole cells. AREPO's `cosmo_box_star_formation_3d` and `galaxy_merger_star_formation_3d` cannot be reproduced |
 | 20 | With `STARFORMATION`, the metallicity of GADGET-4's model is an advected scalar of the cells (M9) | public AREPO has no metals; without advection, metals would not move with the gas | none for AREPO's tests |
 | 21 | `PassiveScalars` is read from the initial conditions if present and set to zero otherwise; AREPO requires the field (M9) | GADGET-4's I/O convention for optional fields | none if the field is given |
+| 22 | Open gravity (`GRAVITY_NOT_PERIODIC`): every particle wraps at the faces of the box, also collisionless ones; AREPO lets collisionless particles leave the box (it wraps only gas cells) and enlarges its tree. Not available with `PMGRID`, FMM, comoving integration or a cosmological constant in physical coordinates (GADGET-4 stops for the last in every periodic run; AREPO adds the term with open gravity) (M9) | GADGET-4's integer positions cover exactly the box | particles that reach a face of the box jump to the opposite face, also gravitationally; none in the gate test. AREPO's `galaxy_merger_star_formation_3d` has about 10 per cent of its mass (mostly dark matter halo) outside the box by its end (t = 3), which then differs |
 
 
 17. Decisions
@@ -883,16 +886,28 @@ Confirmed by the user on 2026-11-10:
 13. `SphP.Hsml` of a cell keeps AREPO's meaning, the ghost-search radius; the cell radius comes
     from an accessor that computes it from the volume (section 7; found in M2).
 
+Decided by the user on 2026-11-21 (questions found in M5 to M9, items 14 to 18 below):
+
+19. Checkers that both codes fail alike (items 14 to 16): the failing criterion is replaced by agreement with AREPO's run,
+    with tolerances set from the differences between the codes; the criteria that pass stay; the physical limits of the
+    method are documented.
+20. Cooling box (item 17): the time at which the mean temperature falls below 1e5 K must agree to 1 per cent between SPH
+    and mesh; the temperature and scatter tests (1 per cent) stay at the outputs outside the runaway cooling.
+21. Open gravity with a periodic mesh box (item 18): implemented in M9.
+22. M11 ports `REFINEMENT_HIGH_RES_GAS`, MHD, `ONEDIMS_SPHERICAL` and `OPTIMIZE_MEMORY_USAGE` (the last also settles
+    proposal 12).
+
 Still a proposal:
 
-12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15). Not done in M4.
+12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15). Not done in M4. (Decision 22: in M11.)
 
-Open, for the user (found in M5 to M7):
+Open, for the user (found in M5 to M7; decided 2026-11-21, decisions 19 to 21):
 
 14. `sedov_3d` checker: its minimum of 2 for the density maximum of the shell-averaged profile was chosen
     before the first run and is not reached at 32^3 cells by either code (1.85169 in both). All other criteria pass in both codes. Options: lower the minimum (e.g. to 1.5), raise the
     resolution of the test, or drop the criterion. Until this is decided the checker is unchanged and
-    reports a failure for both codes.
+    reports a failure for both codes. **Decided 2026-11-21 (decision 19):** the criterion is replaced by agreement of the
+    density maximum with AREPO's run to 1 per cent; GADGET-4 differs by 3e-9 (static mesh: 3.5e-4).
 
 
 15. `evrard_3d` checker (M6 gate): the total energy changes by 35 per cent of the initial potential energy between
@@ -903,6 +918,8 @@ Open, for the user (found in M5 to M7):
     accept this as a property of the method and change the criterion to a comparison with AREPO; or make the test
     less demanding (e.g. no background cells, or a weaker collapse); or port a conservative coupling later, which would
     be a deviation from AREPO. The checker is unchanged; both codes fail this one criterion and pass the others.
+    **Decided 2026-11-21 (decision 19):** the largest energy change must agree with AREPO's to 0.01 |E_pot(0)|;
+    the codes differ by 0.0018.
 
 16. `zeldovich_3d` checker (M8 gate): before the caustic, the L1 error of the density must be below 0.05. Both codes
     meet it at a = 0.251 (0.0355 / 0.0356) and miss it at a = 0.398 (0.120 / 0.119), with identical behaviour: the gas in
@@ -911,7 +928,9 @@ Open, for the user (found in M5 to M7):
     dense. The error does not decrease with resolution (16^3: 0.10), while the positions follow the analytic growth to
     0.3 per cent. Godunov schemes are known to heat cold supersonic flows; public AREPO has no remedy (no entropy switch).
     Options: accept the method's behaviour and compare with AREPO only at this time; check only the earlier output; or
-    port an entropy switch for cold flows later (a deviation). The checker is unchanged.
+    port an entropy switch for cold flows later (a deviation). The checker is unchanged. **Decided 2026-11-21
+    (decision 19):** from 0.6 of the caustic amplitude on, the density error must agree with AREPO's to 0.01; the codes
+    differ by 7e-4.
 
 17. `cooling_box_3d` checker (M9 gate): the mean temperatures of the SPH and the mesh run must agree to 1 per cent, and
     the temperature must be uniform to 1 per cent, at every output. Both hold at 16 of the 17 outputs (differences 1e-4
@@ -924,12 +943,14 @@ Open, for the user (found in M5 to M7):
     because the density scatter of the cells, 7e-4 at the start from the random offsets of the lattice, against 2.4e-4
     for the SPH estimate, is amplified by the thermal instability). Options: accept; compare the cooling time (e.g. the
     time at which the mean temperature falls below 1e5 K) instead of the temperature at each output; compare outside
-    the runaway; or start the SPH run from density-matched initial conditions. The checker is unchanged.
+    the runaway; or start the SPH run from density-matched initial conditions. The checker is unchanged. **Decided
+    2026-11-21 (decision 20):** the cooling time (mean temperature below 1e5 K) must agree to 1 per cent, and the
+    temperature and scatter tests apply outside the runaway; passed (section 25.3).
 
 18. Open gravity with a periodic mesh box (AREPO's `GRAVITY_NOT_PERIODIC`, section 10) was planned for M9 because
     `galaxy_merger_star_formation_3d` needs it; that example is no longer a gate (plan, M9). Options: drop it, or
     design and implement the route of section 10 (a new option that gives the mesh box half the integer range). Not
-    done.
+    done. **Decided 2026-11-21 (decision 21):** implemented in M9 (section 25.6).
 
 18. M0 results
 ==============
@@ -1413,8 +1434,8 @@ Snapshots of the two codes differ by 9e-4 (density, L1) at a = 0.251, 2.7e-3 at 
 25. M9: interface for baryon models
 ===================================
 
-Done 2026-11-20, except the gate of the cooling box (section 17, item 17) and open gravity (item 18), which wait for
-the user.
+Done 2026-11-21. The gate of the cooling box passes with the criteria decided by the user (decision 20); open gravity
+was added on the user's decision (decision 21, section 25.6).
 
 25.1 What was ported or changed
 -------------------------------
@@ -1500,27 +1521,29 @@ with a dye (scalar 0 = 1 within 0.15 of the explosion centre) and a constant sca
 Both codes pass both checkers. (Derefinement draws random numbers, so the codes cannot agree cell by cell in the second
 test.)
 
-25.3 Gate: cooling box (not passed as written; section 17, item 17)
--------------------------------------------------------------------
+25.3 Gate: cooling box
+----------------------
 
 `cooling_box_3d` (new, `~/mm-reference/extra-examples/`): a periodic box of 10 kpc with gas at rest, n_H = 0.1 cm⁻³,
 T = 1e6 K, 16³ elements on a lattice with random offsets of 1e-3 spacings, cooled by GADGET-4's cooling (collisional; no
-UV background without comoving integration), the same fixed timestep (0.19 Myr) in both runs, 4 ranks; `run.py` runs
-SPH and mesh, `check.py` compares them.
+UV background without comoving integration), the same fixed timestep (0.19 Myr) in both runs, 4 ranks; outputs every
+3.06 Myr, and every 0.38 Myr during the runaway cooling; `run.py` runs SPH and mesh, `check.py` compares them.
 
 | t [Myr] | T SPH [K] | T mesh [K] | difference | SPH with density matched: difference |
 |---|---|---|---|---|
 | 3.1 | 8.8161e5 | 8.8148e5 | -1.5e-4 | 3.9e-8 |
 | 15.3 | 3.7253e5 | 3.7167e5 | -2.3e-3 | -1.7e-6 |
-| 18.3 | 8.572e4 | 8.312e4 | **-3.0e-2** | 9.6e-4 |
+| 18.3 | 8.572e4 | 8.312e4 | -3.0e-2 (runaway, not tested) | 9.6e-4 |
 | 21.4 | 1.0358e4 | 1.0356e4 | -2.0e-4 | 2.1e-5 |
 | 48.9 | 9397.3 | 9396.9 | -4.8e-5 | 5.5e-6 |
 
-The criterion (1 per cent) holds at 16 of 17 outputs and fails at 18.3 Myr, during the runaway cooling; the scatter of the
-temperature among the cells is 1.7 per cent there (limit 1 per cent; SPH: 0.8 per cent). The difference comes from the
-SPH density estimate, which is 0.109 per cent too low on this lattice (the mesh density is exact to 5e-7): with masses
-raised by that amount, the SPH run agrees with the mesh run to 4e-8 to 2e-6 outside the runaway. The coupling of the
-cells to the cooling is therefore correct; the decision on the criterion is the user's.
+The first version of the checker required 1 per cent agreement of the mean temperature at every output and failed at
+18.3 Myr, inside the runaway cooling (section 17, item 17). The difference comes from the SPH density estimate, which is
+0.109 per cent too low on this lattice (the mesh density is exact to 5e-7): with masses raised by that amount, the SPH run
+agrees with the mesh run to 4e-8 to 2e-6 outside the runaway. With the criteria decided by the user (decision 20) the
+gate passes: the cooling times (mean temperature below 1e5 K) are 18.261 Myr (SPH) and 18.248 Myr (mesh), 6.9e-4 apart
+(limit 1 per cent), and at the 16 regular outputs outside the runaway the mean temperatures agree to 5e-5 to 2.3e-3 and
+each run is uniform to 1.3e-3 (limits 1 per cent).
 
 25.4 Further checks
 -------------------
@@ -1538,6 +1561,42 @@ cells to the cooling is therefore correct; the decision on the criterion is the 
 | metal conservation (scratch build with `METAL_YIELD` 0; `sfr_box_3d` with a compressive flow of 200 km/s and a metallicity gradient) | total metal mass of gas and stars: changes by up to 2.2 per cent before the fix, conserved to 2e-16 after it |
 | `TimeBinSfr` against the sum of the cell rates at every step (same run, temporary check) | up to 1.0 per cent apart before the fix, 8e-16 after it |
 | `gas_ngb_search` against a brute-force search over all ranks (temporary test code, not committed): SPH `G2-gassphere` (non-periodic, 4 ranks, 42 neighbours per centre) and `scalar_refine_3d` (periodic, 8 ranks, after 0, 7 and 40 steps with refinement) | neighbour counts and the elements found exact, mass sums to 6e-16 |
+
+25.6 Open gravity in the periodic box of the cells (decision 21)
+---------------------------------------------------------------
+
+`GRAVITY_NOT_PERIODIC` (AREPO's name) makes gravity open while the cells stay periodic, as in AREPO: positions,
+drift, domain, tree build and mesh are unchanged; the gravity code takes the true difference of two stored positions
+instead of the nearest periodic image (two new functions in `data/intposconvert.h`, `open_gravity_intpos_to_pos()` and
+`open_gravity_intpos_to_absolute_intdist()`, called at the five gravity sites: particle and node interactions and the
+safety box of the tree walk, `gravtree/gwalk.cc`; direct summation, `gravity/grav_direct.cc`; the reference sum of
+`FORCETEST`, `gravity/grav_forcetest.cc`), and the Ewald correction is off (`gravity/gravity.cc`, `main/begrun.cc`,
+`grav_forcetest.cc`). All changes are behind `#ifdef GRAVITY_NOT_PERIODIC`. AREPO's `GRAVITY_NEAREST_X(x) = x` does the
+same. The approach needs no tree change, because GADGET-4's root node covers exactly the box and is always opened, so that
+no node straddles a face (`RANDOMIZE_DOMAINCENTER` and `LONG_X_BITS` stay excluded under `VORONOI`). `PMGRID` and FMM are
+refused (the periodic PM and the FMM's Ewald terms would need their own changes; GADGET-4's non-periodic PM cannot work in a
+filled periodic integer range), and so is comoving integration (AREPO's 'big sphere' term is not ported).
+`GRAVITY_TALLBOX` is now refused with `VORONOI`, because it makes the shared distance function non-periodic in one
+dimension, also for the mesh. The translator maps AREPO's `GRAVITY_NOT_PERIODIC` with `PeriodicBoundariesOn 0` to
+`PERIODIC` with `GRAVITY_NOT_PERIODIC`. Deviation: section 16, item 22.
+
+Gate: `evrard_open_3d` (new, also in `examples/`): `evrard_3d` moved by (-1, -1, -1) and wrapped, so that the sphere lies
+off the centre of the box and about 1000 cells feel open gravity differently from periodic gravity by more than 10 per
+cent. AREPO with `GRAVITY_NOT_PERIODIC`, `PeriodicBoundariesOn 0` and `DO_NOT_RANDOMIZE_DOMAINCENTER`; 8 ranks. The limits
+of the force test were set from AREPO's run before GADGET-4 was run.
+
+| | AREPO | GADGET-4 | limit |
+|---|---|---|---|
+| accelerations at t = 0 against an open direct summation over all cells: median / 99th percentile of the relative error | 7.1e-4 / 2.2e-3 | 5.0e-4 / 1.7e-3 | 3e-3 / 1e-2 |
+| cells closer to the open than to the periodic (minimum-image) sum, of those 999 where the two differ by more than 10 per cent | 999 | 999 | all |
+| largest change of the total energy relative to \|E_pot(0)\| | 0.2340 | 0.2346 | within 0.01 of AREPO |
+| thermal energy at t = 1.2 relative to t = 0 | 28.24 | 28.25 | at least 5 |
+| run time (8 ranks) | 186 s | 247 s | |
+
+Negative control: the same run with periodic gravity fails the force test (median 1.7e-2, 99th percentile 1.7, no cell
+closer to the open sum). SPH regression bitwise identical. AREPO's `galaxy_merger_star_formation_3d`, the example that
+uses `GRAVITY_NOT_PERIODIC`, still cannot be run: it needs `CELL_CENTER_GRAVITY`, `NODEREFINE_BACKGROUND_GRID`,
+`ENFORCE_JEANS_STABILITY_OF_CELLS` and `MULTIPLE_NODE_SOFTENING`, which are not ported, and AREPO's star-formation model.
 
 25.5 Points for the next milestones
 -----------------------------------

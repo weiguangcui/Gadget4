@@ -881,6 +881,21 @@ derefinement split and merge them. Requires `VORONOI`.
 
 -------
 
+**GRAVITY_NOT_PERIODIC**
+
+Gravity with open boundary conditions in the periodic box of the cells
+(AREPO's option of the same name): the gas, the mesh and the stored
+positions stay periodic, but gravitational forces and potentials are
+computed from the true distances between the positions inside the box,
+without periodic images and without Ewald correction. A particle that
+crosses a face of the box reappears on the other side, as for the mesh
+(AREPO lets collisionless particles leave the box instead). Requires
+`VORONOI` (and hence `PERIODIC`); cannot be combined with `PMGRID`,
+`FMM`, comoving integration or a non-zero `OmegaLambda` in physical
+coordinates yet.
+
+-------
+
 **READ_MASS_AS_DENSITY_IN_INPUT**
 
 The mass field of the gas in the initial conditions is interpreted as

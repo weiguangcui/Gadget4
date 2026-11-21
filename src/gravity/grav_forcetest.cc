@@ -210,7 +210,11 @@ class frctest_comm : public my_comm
 #endif
 
         double dxyz[3];
+#ifdef GRAVITY_NOT_PERIODIC
+        Tp->open_gravity_intpos_to_pos(Tp->P[j].IntPos, intpos, dxyz); /* open gravity: true distance, no periodic image */
+#else
         Tp->nearest_image_intpos_to_pos(Tp->P[j].IntPos, intpos, dxyz); /* converts the integer distance to floating point */
+#endif
 
         double r2 = dxyz[0] * dxyz[0] + dxyz[1] * dxyz[1] + dxyz[2] * dxyz[2];
 
@@ -337,7 +341,7 @@ class frctest_comm : public my_comm
         out.Acc[2] += fac * dxyz[2];
         out.Pot += wp;
 
-#ifdef PERIODIC
+#if defined(PERIODIC) && !defined(GRAVITY_NOT_PERIODIC)
         // and in the periodic case, we add in the correction potential/force
         ewald_data ew;
         Ewald.ewald_gridlookup(Tp->P[j].IntPos, intpos, ewald::POINTMASS, ew);

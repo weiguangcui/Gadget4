@@ -18,12 +18,15 @@ cells, checked against the analytic Zel'dovich solution.
   writes at the first synchronization point after the requested time, which then lies on the grid as well.
 - `check.py`: mass conservation to 1e-12 in every snapshot; before the caustic (a = 0.251 and 0.398, amplitudes 0.50
   and 0.80 of the caustic), L1 errors of the comoving density and of the x-velocity against the analytic solution below
-  0.05 each; the error of the internal energy is reported, not checked. The threshold was set before the first run of
-  either code. The last snapshot is after the caustic and is only reported (comparison of the two codes).
+  0.05 each (except the density error at a = 0.398, see below); the error of the internal energy is reported, not
+  checked. The threshold was set before the first run of either code. The last snapshot is after the caustic and is
+  only reported (comparison of the two codes).
 - In this directory, `Config.sh` and `param.txt` are the GADGET-4 versions, made with `tools/arepo_to_gadget4.py`
   from the AREPO settings described above. `create.py` also writes `outputs.txt`. The reference runs use 8 MPI ranks
   (GADGET-4 4 minutes, AREPO 3 minutes).
-- **Open point.** Both codes pass at a = 0.251 and fail the density criterion at a = 0.398 (L1 error 0.12 in both): the
-  gas in the core of the pancake is heated to about 3e6 K long before the caustic, a known weakness of Godunov schemes in
-  cold supersonic flows that public AREPO does not treat (`documentation/moving_mesh_design.md`, section 24). The
-  criterion is left as it was until the author of the test plan decides how to change it.
+- Density criterion close to the caustic: both codes meet it at a = 0.251 and miss it at a = 0.398 (L1 error 0.12 in
+  both): the gas in the core of the pancake is heated to about 3e6 K long before the caustic, a known weakness of Godunov
+  schemes in cold supersonic flows that public AREPO does not treat (`documentation/moving_mesh_design.md`, section 24).
+  As decided by the author of the test plan on 2026-11-21 (section 17, decision 19), from 0.6 of the caustic amplitude on
+  (here a = 0.398) `check.py` requires the density error to agree with that of AREPO's run of the same test to 0.01
+  instead (AREPO's run is found as described in `../sedov_3d/README.md`). Both codes pass; their errors differ by 7e-4.

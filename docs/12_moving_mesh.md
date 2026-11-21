@@ -38,7 +38,8 @@ Snapshots contain the same fields as AREPO's, with AREPO's dataset
 names (`CenterOfMass`, `Volume`, `PressureGradient`, ...).
 
 At present, gas in a periodic box can be simulated, with or without
-self-gravity and in static or comoving coordinates: in 3D, in 2D (`TWODIMS`) and in 1D (`ONEDIMS`; on one MPI
+self-gravity (periodic, or open with `GRAVITY_NOT_PERIODIC`, as in
+AREPO) and in static or comoving coordinates: in 3D, in 2D (`TWODIMS`) and in 1D (`ONEDIMS`; on one MPI
 rank and with `FORCE_EQUAL_TIMESTEPS`, as in AREPO's 1D examples).
 Cells may have individual timesteps; `TREE_BASED_TIMESTEPS` adds
 AREPO's non-local timestep criterion, which all of AREPO's 2D and 3D
@@ -87,7 +88,7 @@ rounds a requested output time to the nearest multiple of the largest
 power-of-two step not larger than `MaxSizeTimestep`, while AREPO
 writes at the first synchronization point after it.
 
-Twelve examples are included: `examples/wave_1d` (AREPO's sound-wave
+Fourteen examples are included: `examples/wave_1d` (AREPO's sound-wave
 test), `examples/shocktube_double_1d` (a periodic double shock tube
 that replaces AREPO's `shocktube_1d`, whose inflow/outflow boundaries
 are not ported), `examples/yee_2d` and `examples/gresho_2d` (AREPO's
@@ -99,7 +100,8 @@ periodic box, which replaces AREPO's `noh_3d` for the same reason),
 `examples/scalar_advection_2d` and `examples/scalar_refine_3d`
 (passive scalars), and `examples/cooling_box_3d` and
 `examples/sfr_box_3d` (cooling and star formation, each with an SPH
-version for comparison).
+version for comparison), and `examples/evrard_open_3d` (open gravity
+in the periodic box of the cells).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 
@@ -181,6 +183,13 @@ no remedy. A cosmological box with gas generated from N-GenIC dark
 matter, with refinement and derefinement, runs and restarts bitwise
 identically.
 
+**Open gravity (`evrard_open_3d`).** With `GRAVITY_NOT_PERIODIC` the
+cells stay periodic but gravity is open. In the Evrard collapse moved
+off the centre of the box, the accelerations agree with an open
+direct summation to 5e-4 (median; AREPO 7e-4) and are closer to it than
+to the periodic sum at every cell where the two differ; the energy
+budget agrees with AREPO's to 5e-4 of the potential energy.
+
 **Passive scalars, cooling and star formation.** A scalar wave carried
 by a uniform flow (`scalar_advection_2d`) moves exactly with the gas on
 the moving mesh (phase error 1e-9 rad after three wavelengths); on a
@@ -191,10 +200,11 @@ while cells are split and merged (`scalar_refine_3d`), and a scalar
 that starts at 1 everywhere stays exactly 1. A box of hot gas cooled
 by GADGET-4's cooling (`cooling_box_3d`) follows the same temperature
 history with cells as with SPH particles, to 1e-4 to 2e-3, except
-during the runaway cooling from 4e5 to 1e4 K, where it differs by 3 per cent:
-the SPH density estimate is 0.1 per cent too low on the lattice of
-this test, and with density-matched SPH initial conditions the two
-agree to 1e-6. Star formation in a dense box (`sfr_box_3d`) converts
+during the runaway cooling from 4e5 to 1e4 K, where it differs by up
+to 3 per cent: the SPH density estimate is 0.1 per cent too low on the
+lattice of this test, and with density-matched SPH initial conditions
+the two agree to 1e-6. The cooling times (mean temperature below
+1e5 K) agree to 7e-4. Star formation in a dense box (`sfr_box_3d`) converts
 the same fraction of the gas into stars with cells as with SPH
 particles, to 0.25 per cent.
 
@@ -226,7 +236,10 @@ Limitations                                                {#mm_limits}
   available in 1D or with `VORONOI_STATIC_MESH`.
 - Refinement and derefinement work in 2D and 3D only (as in AREPO).
 - Not ported, by decision: reflective and inflow/outflow boundaries
-  (AREPO's `REFLECTIVE_X/Y/Z`); mesh runs are always periodic.
+  (AREPO's `REFLECTIVE_X/Y/Z`); mesh runs are always periodic (gravity
+  may be open, `GRAVITY_NOT_PERIODIC`, but not with `PMGRID`, FMM,
+  comoving integration or a cosmological constant in physical
+  coordinates; particles wrap at the faces of the box).
 - `ISOTHERM_EQS` is not available yet.
 - The search for the neighbours of a cell across a periodic boundary
   takes the nearest image; the box must therefore be at least a few

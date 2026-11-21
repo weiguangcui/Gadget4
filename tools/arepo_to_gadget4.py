@@ -49,7 +49,6 @@ OPTION_UNSUPPORTED = {
     "LONG_X": "stretched boxes with arbitrary factors are not available",
     "LONG_Y": "stretched boxes with arbitrary factors are not available",
     "LONG_Z": "stretched boxes with arbitrary factors are not available",
-    "GRAVITY_NOT_PERIODIC": "open gravity in a periodic mesh box is not available yet",
     "CELL_CENTER_GRAVITY": "not ported",
 }
 
@@ -192,6 +191,8 @@ def translate_params(arepo_par, opts):
             continue
         if name in PARAM_SWITCH:
             on = PARAM_SWITCH[name] in o
+            if name == "PeriodicBoundariesOn" and int(value) == 0 and "GRAVITY_NOT_PERIODIC" in o:
+                on = False  # AREPO: open gravity in the periodic box of the cells; GADGET-4: PERIODIC with GRAVITY_NOT_PERIODIC
             if int(value) != int(on):
                 errors.append("%s=%s, but the configuration has %s %s" % (name, value, PARAM_SWITCH[name], "on" if on else "off"))
             dropped.append(name)

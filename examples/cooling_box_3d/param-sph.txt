@@ -1,7 +1,7 @@
 InitCondFile        ./IC
 OutputDir           ./output
 SnapshotFileBase    snap
-OutputListFilename  empty.txt
+OutputListFilename  outputs.txt
 ICFormat           3
 SnapFormat         3
 TimeLimitCPU              90000
@@ -16,7 +16,7 @@ OmegaBaryon           0
 HubbleParam         1.0
 BoxSize               10.0
 Hubble                0
-OutputListOn              0
+OutputListOn              1
 TimeBetSnapshot           0.003125
 TimeOfFirstSnapshot       0.0
 TimeBetStatistics         0.003125

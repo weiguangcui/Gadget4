@@ -2,10 +2,15 @@
 
 Compares a GADGET-4 SPH run and a GADGET-4 mesh run (VORONOI) of the same cooling box: uniform gas at rest, cooled by
 GADGET-4's cooling module (no UV background without comoving integration), with the same fixed timestep in both runs.
-Criteria, for every snapshot (both runs must have the same output times):
-  1. the mass-weighted mean temperatures of the two runs agree to 1 per cent (relative);
-  2. in each run, the relative rms scatter of the temperature among the gas elements is below 1 per cent;
-and the mean temperature at the end has fallen below 0.1 of the initial one in both runs (the gas has cooled).
+Criteria (as decided by the user on 2026-11-21; documentation/moving_mesh_design.md, section 17, decision 20):
+  1. the cooling time, i.e. the time at which the mass-weighted mean temperature first falls below 1e5 K (interpolated
+     linearly in log T between outputs; the runs write an output at every second step during the runaway cooling), agrees
+     between the two runs to 1 per cent;
+  2. at the regular outputs (every 0.003125 time units) outside the runaway cooling, i.e. where the mean temperature of
+     both runs is above 1e5 K or below 2e4 K, the mean temperatures agree to 1 per cent, and in each run the relative rms
+     scatter of the temperature among the gas elements is below 1 per cent;
+  3. the mean temperature at the end has fallen below 0.1 of the initial one in both runs.
+Both runs must have the same output times.
 
 usage: python3 check.py <SPH run directory> <mesh run directory> [create_figures]
 """
@@ -35,6 +40,21 @@ def temperatures(fname):
     return t, Tm, scatter
 
 
+T_COOL = 1e5            # the cooling time is the time at which the mean temperature falls below this value
+T_RUNAWAY_END = 2e4     # below this temperature the runaway cooling is over
+MAX_TCOOL_DIFFERENCE = 1e-2
+REGULAR_DT = 0.003125
+
+
+def cooling_time(rows, col):
+    for k in range(1, len(rows)):
+        if rows[k][col] < T_COOL <= rows[k - 1][col]:
+            t0, t1 = rows[k - 1][0], rows[k][0]
+            l0, l1 = np.log10(rows[k - 1][col]), np.log10(rows[k][col])
+            return t0 + (np.log10(T_COOL) - l0) / (l1 - l0) * (t1 - t0)
+    return None
+
+
 def main():
     a, b = sys.argv[1], sys.argv[2]
     snaps = sorted(f for f in os.listdir(os.path.join(a, "output")) if f.startswith("snap_") and f.endswith(".hdf5"))
@@ -48,18 +68,33 @@ def main():
             continue
         ta, Ta, sa = temperatures(os.path.join(a, "output", s))
         tb, Tb, sb = temperatures(fb)
-        d = Tb / Ta - 1.0
         rows.append((ta, Ta, Tb))
-        print("%s  t=%.6f/%.6f  T_sph=%.6e K  T_mesh=%.6e K  rel. difference %+.2e  scatter sph %.1e mesh %.1e"
-              % (s, ta, tb, Ta, Tb, d, sa, sb))
         if ta != tb:
-            print("   FAIL: different output times")
+            print("%s: FAIL: different output times %.10g / %.10g" % (s, ta, tb))
             ok = False
-        if not abs(d) < MAX_MEAN_T_DIFFERENCE:
-            print("   FAIL: mean temperatures differ by more than %g" % MAX_MEAN_T_DIFFERENCE)
-            ok = False
-        if not (sa < MAX_T_SCATTER and sb < MAX_T_SCATTER):
-            print("   FAIL: temperature not uniform")
+        regular = abs(ta / REGULAR_DT - round(ta / REGULAR_DT)) < 1e-6
+        runaway = not ((Ta > T_COOL and Tb > T_COOL) or (Ta < T_RUNAWAY_END and Tb < T_RUNAWAY_END))
+        d = Tb / Ta - 1.0
+        tested = regular and not runaway
+        print("%s  t=%.7f  T_sph=%.6e K  T_mesh=%.6e K  rel. difference %+.2e  scatter sph %.1e mesh %.1e  %s"
+              % (s, ta, Ta, Tb, d, sa, sb, "tested" if tested else ("runaway" if regular else "")))
+        if tested:
+            if not abs(d) < MAX_MEAN_T_DIFFERENCE:
+                print("   FAIL: mean temperatures differ by more than %g" % MAX_MEAN_T_DIFFERENCE)
+                ok = False
+            if not (sa < MAX_T_SCATTER and sb < MAX_T_SCATTER):
+                print("   FAIL: temperature not uniform")
+                ok = False
+    tca, tcb = cooling_time(rows, 1), cooling_time(rows, 2)
+    if tca is None or tcb is None:
+        print("FAIL: the mean temperature does not fall below %g K in both runs" % T_COOL)
+        ok = False
+    else:
+        dtc = tcb / tca - 1.0
+        print("cooling time (mean T below %g K): SPH %.7f, mesh %.7f (%.4f / %.4f Myr), rel. difference %+.2e"
+              % (T_COOL, tca, tcb, tca * 977.8, tcb * 977.8, dtc))
+        if not abs(dtc) < MAX_TCOOL_DIFFERENCE:
+            print("   FAIL: cooling times differ by more than %g" % MAX_TCOOL_DIFFERENCE)
             ok = False
     if rows and not (rows[-1][1] < MAX_FINAL_T_RATIO * rows[0][1] and rows[-1][2] < MAX_FINAL_T_RATIO * rows[0][2]):
         print("   FAIL: the gas has not cooled below %g of the initial temperature" % MAX_FINAL_T_RATIO)

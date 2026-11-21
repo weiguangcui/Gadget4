@@ -322,6 +322,30 @@ class intposconvert
       delta[2] = -delta[2];
   }
 
+#ifdef GRAVITY_NOT_PERIODIC
+  /* Open gravity in the periodic box of the cells (AREPO's GRAVITY_NOT_PERIODIC, where the gravity code uses
+   * GRAVITY_NEAREST_X(x) = x): the true difference a - b of two stored positions, without the periodic wrap of the functions
+   * above. Only the gravity code calls these; the mesh and the domain keep the periodic functions. */
+  template <typename T>
+  inline void open_gravity_intpos_to_pos(const MyIntPosType* const a, const MyIntPosType* const b, T* posdiff)
+  {
+    for(int j = 0; j < 3; j++)
+      {
+        if(a[j] >= b[j])
+          posdiff[j] = (a[j] - b[j]) * FacIntToCoord;
+        else
+          posdiff[j] = (b[j] - a[j]) * (-FacIntToCoord);
+      }
+  }
+
+  /* the absolute values of the true differences of two stored positions, in integer units */
+  inline void open_gravity_intpos_to_absolute_intdist(const MyIntPosType* a, const MyIntPosType* b, MyIntPosType* delta)
+  {
+    for(int j = 0; j < 3; j++)
+      delta[j] = (a[j] >= b[j]) ? a[j] - b[j] : b[j] - a[j];
+  }
+#endif
+
 #if defined(POSITIONS_IN_32BIT)
   template <typename T>
   inline MySignedIntPosType pos_to_signedintpos(T posdiff)

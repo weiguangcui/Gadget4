@@ -153,8 +153,13 @@ void gravtree<simparticles>::gravity_direct(simparticles *Sp, domain<simparticle
           double hmax = (h_j > h_i) ? h_j : h_i;
 
           vector<double> dxyz;
+#ifdef GRAVITY_NOT_PERIODIC
+          Sp->open_gravity_intpos_to_pos(DirectDataAll[j].IntPos, DirectDataAll[target].IntPos,
+                                         dxyz.da); /* open gravity: true distance, no periodic image */
+#else
           Sp->nearest_image_intpos_to_pos(DirectDataAll[j].IntPos, DirectDataAll[target].IntPos,
                                           dxyz.da); /* converts the integer distance to floating point */
+#endif
 
           double r2 = dxyz[0] * dxyz[0] + dxyz[1] * dxyz[1] + dxyz[2] * dxyz[2];
 
