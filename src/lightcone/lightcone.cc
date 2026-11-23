@@ -98,7 +98,7 @@ int lightcone::lightcone_add_position_massmaps(particle_data *P, double *pos, do
 #endif
 
 #ifdef LIGHTCONE_PARTICLES
-void lightcone::lightcone_add_position_particles(particle_data *P, double *pos, double ascale, int oindex)
+void lightcone::lightcone_add_position_particles(particle_data *P, double *pos, double ascale, int oindex, const double *vel)
 {
   if(Lp->NumPart >= Lp->MaxPart)
     {
@@ -120,9 +120,9 @@ void lightcone::lightcone_add_position_particles(particle_data *P, double *pos, 
 
   Lp->P[q].Ascale = ascale;
 
-  /* we change to physical velocity here */
+  /* we change to physical velocity here (vel is P->Vel, except for cells, see lightcone_particle_velocities()) */
   for(int i = 0; i < 3; i++)
-    Lp->P[q].Vel[i] = P->Vel[i] / ascale;
+    Lp->P[q].Vel[i] = vel[i] / ascale;
 
 #ifdef LIGHTCONE_OUTPUT_ACCELERATIONS
   for(int i = 0; i < 3; i++)
@@ -149,7 +149,133 @@ void lightcone::lightcone_add_position_particles(particle_data *P, double *pos, 
 }
 #endif
 
-int lightcone::lightcone_test_for_particle_addition(particle_data *P, integertime time0, integertime time1, double dt_drift)
+/* The velocities with which a particle enters the light-cone: vel_drift is the velocity with which its position moves during the
+ * drift, vel_store the velocity stored on the light-cone. Both are P->Vel, except for cells (VORONOI): their mesh-generating
+ * points move with the vertex velocity, and the velocity stored is momentum over mass (decision 23 of the moving-mesh design
+ * document). Returns false for a particle that must not enter the light-cone (a cell dissolved by the derefinement). */
+bool lightcone::lightcone_particle_velocities(particle_data *P, sph_particle_data *SphP, double *vel_drift, double *vel_store)
+{
+  for(int j = 0; j < 3; j++)
+    vel_drift[j] = vel_store[j] = P->Vel[j];
+
+#ifdef VORONOI
+  if(P->getType() == 0)
+    {
+      if(P->getMass() == 0)
+        return false;
+
+      for(int j = 0; j < 3; j++)
+        {
+          vel_drift[j] = SphP->VelVertex[j];
+          vel_store[j] = SphP->Momentum[j] / P->getMass();
+        }
+    }
+#endif
+
+  return true;
+}
+
+/* Counts the light-cone entries that the drift of all particles to the present time will create, and determines whether a buffer
+ * must be enlarged for them (collective). If so, the caller must call lightcone_resize_buffers() before the drift, while no fixed
+ * memory block lies behind the buffers (see sim::drift_all_particles_into_lightcone()). No particle may have been drifted at this
+ * synchronization point before. */
+int lightcone::lightcone_buffers_too_small(void)
+{
+  lightcone_count count;
+
+#ifdef LIGHTCONE_MASSMAPS
+  count.nmassmap_task = (int *)Mem.mymalloc_clear("nmassmap_task", NTask * sizeof(int));
+
+  /* entries already in the buffer that the next flush sends to the tasks that bin them */
+  for(int i = 0; i < Mp->NumPart; i++)
+    count.nmassmap_task[Mp->P[i].Task]++;
+#endif
+
+  for(int i = 0; i < Sp->NumPart; i++)
+    {
+      particle_data *P  = &Sp->P[i];
+      integertime time0 = P->Ti_Current.load(std::memory_order_acquire);
+      integertime time1 = All.Ti_Current;
+
+      if(time0 == time1)
+        continue;
+
+      double dt_drift; /* as in simparticles::drift_particle() */
+      if(All.ComovingIntegrationOn)
+        dt_drift = Driftfac.get_drift_factor(time0, time1);
+      else
+        dt_drift = (time1 - time0) * All.Timebase_interval;
+
+      double vel_drift[3], vel_store[3];
+      if(lightcone_particle_velocities(P, &Sp->SphP[i], vel_drift, vel_store))
+        lightcone_test_for_particle_addition(P, time0, time1, dt_drift, vel_drift, vel_store, &count);
+    }
+
+  int too_small = 0;
+
+#ifdef LIGHTCONE_PARTICLES
+  long long need_lp = Lp->NumPart + count.nparticles;
+  NeedMaxPartLp     = need_lp;
+  if(need_lp > Lp->MaxPart)
+    {
+      TargetMaxPartLp = (1 + ALLOC_TOLERANCE) * need_lp + 1;
+      too_small       = 1;
+    }
+#endif
+
+#ifdef LIGHTCONE_MASSMAPS
+  /* after the drift the buffer holds its present entries and the new ones; the flush then sends away those binned by other tasks
+   * and receives those of this task */
+  int *nrecv = (int *)Mem.mymalloc("nrecv", NTask * sizeof(int));
+  myMPI_Alltoall(count.nmassmap_task, 1, MPI_INT, nrecv, 1, MPI_INT, Communicator);
+
+  long long nexport = 0, nimport = 0;
+  for(int t = 0; t < NTask; t++)
+    if(t != ThisTask)
+      {
+        nexport += count.nmassmap_task[t];
+        nimport += nrecv[t];
+      }
+
+  long long after_drift = Mp->NumPart + count.nmassmap;
+  long long need_mp     = std::max<long long>(after_drift, after_drift - nexport + nimport);
+  NeedMaxPartMp         = need_mp;
+  if(need_mp > Mp->MaxPart)
+    {
+      TargetMaxPartMp = (1 + ALLOC_TOLERANCE) * need_mp + 1;
+      too_small       = 1;
+    }
+
+  Mem.myfree(nrecv);
+  Mem.myfree(count.nmassmap_task);
+#endif
+
+  MPI_Allreduce(MPI_IN_PLACE, &too_small, 1, MPI_INT, MPI_MAX, Communicator);
+
+  return too_small;
+}
+
+/* Applies the buffer sizes requested since the last call: enlargements requested by lightcone_buffers_too_small(), and the
+ * shrinking of buffers after an output or a binning of the mass maps, which waits for the next domain decomposition. To be called
+ * only while no fixed memory block lies behind the buffers (the neighbour tree freed). */
+void lightcone::lightcone_resize_buffers(void)
+{
+#ifdef LIGHTCONE_PARTICLES
+  if(TargetMaxPartLp > 0 && TargetMaxPartLp >= std::max<long long>(Lp->NumPart, NeedMaxPartLp) && TargetMaxPartLp != Lp->MaxPart)
+    Lp->reallocate_memory_maxpart(TargetMaxPartLp);
+  TargetMaxPartLp = 0;
+#endif
+
+#ifdef LIGHTCONE_MASSMAPS
+  /* (after the drift of this step, the next binning of the mass maps may still import entries: NeedMaxPartMp includes them) */
+  if(TargetMaxPartMp > 0 && TargetMaxPartMp >= std::max<long long>(Mp->NumPart, NeedMaxPartMp) && TargetMaxPartMp != Mp->MaxPart)
+    Mp->reallocate_memory_maxpart(TargetMaxPartMp);
+  TargetMaxPartMp = 0;
+#endif
+}
+
+int lightcone::lightcone_test_for_particle_addition(particle_data *P, integertime time0, integertime time1, double dt_drift,
+                                                    const double *vel_drift, const double *vel_store, lightcone_count *count)
 {
   int buffer_full_flag = 0;
 
@@ -234,7 +360,7 @@ int lightcone::lightcone_test_for_particle_addition(particle_data *P, integertim
 
             for(int q = 0; q < 3; q++)
               {
-                diffBminusA[q] = P->Vel[q] * dt_drift;
+                diffBminusA[q] = vel_drift[q] * dt_drift;
                 PosB[q]        = PosA[q] + diffBminusA[q];
               }
 
@@ -256,9 +382,9 @@ int lightcone::lightcone_test_for_particle_addition(particle_data *P, integertim
                   Terminate(
                       "det=%g R0=%g  R1=%g  rA=%g rB=%g  dr=%g  dt_drift=%g  dx=(%g|%g|%g) vel=(%g|%g|%g)  "
                       "posA=(%g|%g|%g)  posB=(%g|%g|%g)\n",
-                      det, R0, R1, sqrt(rA2), sqrt(rB2), sqrt(dr2), dt_drift, P->Vel[0] * dt_drift * Sp->FacIntToCoord,
-                      P->Vel[1] * dt_drift * Sp->FacIntToCoord, P->Vel[2] * dt_drift * Sp->FacIntToCoord, P->Vel[0], P->Vel[1],
-                      P->Vel[2], PosA[0], PosA[1], PosA[2], PosB[0], PosB[1], PosB[2]);
+                      det, R0, R1, sqrt(rA2), sqrt(rB2), sqrt(dr2), dt_drift, vel_drift[0] * dt_drift * Sp->FacIntToCoord,
+                      vel_drift[1] * dt_drift * Sp->FacIntToCoord, vel_drift[2] * dt_drift * Sp->FacIntToCoord, vel_drift[0],
+                      vel_drift[1], vel_drift[2], PosA[0], PosA[1], PosA[2], PosB[0], PosB[1], PosB[2]);
 
                 double fac = (-b - sqrt(det)) / (2 * a);
 
@@ -277,9 +403,9 @@ int lightcone::lightcone_test_for_particle_addition(particle_data *P, integertim
                         "ascale=%g  fac=%g  fac-1%g R0=%g  R1=%g  rA=%g rB=%g  dr=%g  dt_drift=%g  dx=(%g|%g|%g) vel=(%g|%g|%g)  "
                         "posA=(%g|%g|%g)  posB=(%g|%g|%g)\n",
                         ascale, fac, fac - 1, R0, R1, sqrt(rA2), sqrt(rB2), sqrt(dr2), dt_drift,
-                        P->Vel[0] * dt_drift * Sp->FacIntToCoord, P->Vel[1] * dt_drift * Sp->FacIntToCoord,
-                        P->Vel[2] * dt_drift * Sp->FacIntToCoord, P->Vel[0], P->Vel[1], P->Vel[2], PosA[0], PosA[1], PosA[2], PosB[0],
-                        PosB[1], PosB[2]);
+                        vel_drift[0] * dt_drift * Sp->FacIntToCoord, vel_drift[1] * dt_drift * Sp->FacIntToCoord,
+                        vel_drift[2] * dt_drift * Sp->FacIntToCoord, vel_drift[0], vel_drift[1], vel_drift[2], PosA[0], PosA[1],
+                        PosA[2], PosB[0], PosB[1], PosB[2]);
                   }
                 else
                   {
@@ -292,14 +418,29 @@ int lightcone::lightcone_test_for_particle_addition(particle_data *P, integertim
                           if(lightcone_is_cone_member_basic(ascale, Pos, previously, cone))
                             {
                               /* we only add the particle once if it is at least contained in one of the cones */
-                              lightcone_add_position_particles(P, Pos.da, ascale, oindex);
+                              if(count)
+                                count->nparticles++;
+                              else
+                                lightcone_add_position_particles(P, Pos.da, ascale, oindex, vel_store);
                               break;
                             }
 #endif
 
 #ifdef LIGHTCONE_MASSMAPS
                     if(ascale >= MassMapBoundariesAscale[0] && ascale < MassMapBoundariesAscale[NumMassMapBoundaries - 1])
-                      buffer_full_flag |= lightcone_add_position_massmaps(P, Pos.da, ascale);
+                      {
+                        if(count)
+                          {
+                            long ipnest;
+                            vec2pix_ring(All.LightConeMassMapsNside, Pos.da, &ipnest);
+                            int task;
+                            subdivide_evenly_get_bin(Mp->Npix, NTask, ipnest, &task);
+                            count->nmassmap++;
+                            count->nmassmap_task[task]++;
+                          }
+                        else
+                          buffer_full_flag |= lightcone_add_position_massmaps(P, Pos.da, ascale);
+                      }
 #endif
                   }
               }
@@ -1185,9 +1326,11 @@ void lightcone::lightcone_massmap_binning(void)
         }
     }
 
+  /* (the buffer is shrunk at the next domain decomposition, see lightcone_resize_buffers(): here a fixed memory block, e.g. of the
+   * neighbour tree, may lie behind it) */
   if(Mp->MaxPart > LIGHTCONE_MASSMAP_ALLOC_FAC * (Sp->TotNumPart / NTask) &&
      Mp->NumPart < LIGHTCONE_MAX_FILLFACTOR * LIGHTCONE_MASSMAP_ALLOC_FAC * (Sp->TotNumPart / NTask))
-    Mp->reallocate_memory_maxpart(LIGHTCONE_MASSMAP_ALLOC_FAC * (Sp->TotNumPart / NTask));
+    TargetMaxPartMp = LIGHTCONE_MASSMAP_ALLOC_FAC * (Sp->TotNumPart / NTask);
 
   double t1 = Logs.second();
 

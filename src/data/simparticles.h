@@ -248,6 +248,19 @@ class simparticles : public intposconvert, public setcomm
 
   inline MyFloat get_Csnd(int i) { return SphP[i].Csnd; }
 
+  /* tells whether particle n carries gas data in SphP (used by the templated domain, FoF and SUBFIND code, which also serves
+   * the light-cone particles, whose gas carries none) */
+  inline bool has_hydro_data(int n) { return P[n].getType() == 0; }
+
+  /* start radius of FoF's search for the nearest primary particle of gas element i (fof/fof_nearest.cc): the smoothing length
+   * for SPH particles, the cell radius for cells (as AREPO's fof_nearest.c); 0 means: start from a fraction of the linking
+   * length */
+#ifdef VORONOI
+  inline MyFloat get_fof_nearest_start_radius(int i) { return SphP[i].Volume > 0 ? SphP[i].get_cell_radius() : 0; }
+#else
+  inline MyFloat get_fof_nearest_start_radius(int i) { return SphP[i].Hsml; }
+#endif
+
   inline MyFloat get_OldAcc(int i) { return P[i].OldAcc; }
 
 #ifdef VORONOI

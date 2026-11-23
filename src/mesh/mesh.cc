@@ -39,6 +39,23 @@
  *  Called by mesh_init() at start-up, and by the first create_mesh() of a run that is resumed from restart
  *  files. In AREPO these statements are in begrun() and init().
  */
+/*! AREPO's begrun(): a minimum specific energy (MinEgySpec) of zero means that it is derived from MinGasTemp. Also called after
+ *  the parameters are read again at a restart (restart::load()): the derived value is stored in All, but the zero of the
+ *  parameter file replaces it there (in AREPO, begrun() derives it before the restart files are read).
+ */
+void voronoi::set_minimum_specific_energy(void)
+{
+  double meanweight = 4.0 / (1 + 3 * HYDROGEN_MASSFRAC); /* note: assuming NEUTRAL GAS */
+
+  if(All.MinEgySpec == 0)
+    {
+      All.MinEgySpec = 1 / meanweight * (1.0 / GAMMA_MINUS1) * (BOLTZMANN / PROTONMASS) * All.MinGasTemp;
+      All.MinEgySpec *= All.UnitMass_in_g / All.UnitEnergy_in_cgs;
+
+      D->mpi_printf("BEGRUN: MinEgySpec set to %g based on MinGasTemp=%g\n", All.MinEgySpec, All.MinGasTemp);
+    }
+}
+
 void voronoi::mesh_prepare(void)
 {
   if(MeshPrepared)
@@ -61,15 +78,7 @@ void voronoi::mesh_prepare(void)
 
   init_gradients();
 
-  double meanweight = 4.0 / (1 + 3 * HYDROGEN_MASSFRAC); /* note: assuming NEUTRAL GAS */
-
-  if(All.MinEgySpec == 0)
-    {
-      All.MinEgySpec = 1 / meanweight * (1.0 / GAMMA_MINUS1) * (BOLTZMANN / PROTONMASS) * All.MinGasTemp;
-      All.MinEgySpec *= All.UnitMass_in_g / All.UnitEnergy_in_cgs;
-
-      D->mpi_printf("BEGRUN: MinEgySpec set to %g based on MinGasTemp=%g\n", All.MinEgySpec, All.MinGasTemp);
-    }
+  set_minimum_specific_energy();
 
   /* AREPO: init() */
   Mesh      = {};

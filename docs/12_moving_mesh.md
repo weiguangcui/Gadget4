@@ -13,7 +13,7 @@ mapping of AREPO's files and variables to GADGET-4, and all
 intentional deviations from AREPO are described in
 `documentation/moving_mesh_design.md`.
 
-**Status (milestones M4 to M9).** The finite-volume solver (exact and
+**Status (milestones M4 to M10).** The finite-volume solver (exact and
 HLLC Riemann solvers, slope-limited linear reconstruction, the two flux
 half-steps per step of Pakmor et al. 2016, motion and regularization
 of the mesh), the construction of the mesh in 1D, 2D and 3D on any
@@ -21,8 +21,8 @@ number of MPI ranks, local timesteps and the tree-based timestep
 criterion, the coupling of the cells to self-gravity, refinement and
 derefinement, comoving integration and passive scalars are ported and
 tested against AREPO. GADGET-4's cooling and star formation act on
-cells as on SPH particles. The analysis modules (FoF, SUBFIND,
-light-cones) are not yet available for gas cells.
+cells as on SPH particles. GADGET-4's analysis modules (FoF, SUBFIND,
+merger trees, light-cones) work with cells.
 
 
 Usage                                                      {#mm_usage}
@@ -100,8 +100,10 @@ periodic box, which replaces AREPO's `noh_3d` for the same reason),
 `examples/scalar_advection_2d` and `examples/scalar_refine_3d`
 (passive scalars), and `examples/cooling_box_3d` and
 `examples/sfr_box_3d` (cooling and star formation, each with an SPH
-version for comparison), and `examples/evrard_open_3d` (open gravity
-in the periodic box of the cells).
+version for comparison), `examples/evrard_open_3d` (open gravity
+in the periodic box of the cells), and `examples/cosmo_box_adiabatic_3d`
+(FoF and SUBFIND), `examples/lightcone_3d` (light-cones) and
+`examples/mergertree_box_3d` (merger trees).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 
@@ -210,6 +212,19 @@ particles, to 0.25 per cent.
 
 ![passive scalars, cooling, star formation](../../documentation/img/moving_mesh_baryons.png)
 
+**Group finders, merger trees and light-cones.** In an adiabatic
+cosmological box with cells (`cosmo_box_adiabatic_3d`, 32^3 dark-matter
+particles and cells), FoF and SUBFIND find the same massive groups as
+AREPO at every output; their positions, masses and gas fractions agree
+within the scatter between AREPO's own runs on 6 and 8 ranks. Group
+finding on a snapshot gives the same catalogue as during the run. The
+merger trees of the same box with cells are consistent and follow the
+same main branches as with SPH or dark matter only. In a light-cone of
+a Zel'dovich pancake (`lightcone_3d`), every cell crossing the
+light-cone is recorded once, where the snapshots before and after put
+it (to 7e-5 Mpc/h), and the mass maps hold exactly the recorded
+mass, as with SPH.
+
 AREPO shifts the whole box by a random vector at every domain
 decomposition when self-gravity is on, and then writes a wrong
 `CenterOfMass` field; it is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` for
@@ -229,7 +244,13 @@ Limitations                                                {#mm_limits}
 
 - The 1D mesh runs on one MPI rank and needs `FORCE_EQUAL_TIMESTEPS`,
   as in AREPO.
-- No FoF, SUBFIND or light-cones with `VORONOI` yet.
+- FoF and SUBFIND treat cells as gas particles. At an output with group
+  finding the mesh is freed and built again afterwards, as in AREPO.
+  In the light-cone, a cell is recorded where its mesh-generating point
+  crosses the past light-cone, with the fluid velocity (momentum over
+  mass). With `LIGHTCONE`, all particles are drifted at every
+  synchronization point (in SPH builds too), so that the light-cone
+  buffers can be enlarged in time.
 - Cooling and star formation are GADGET-4's, not AREPO's: AREPO's
   star-formation model (which spawns stars of the target mass from
   cells when refinement is on) is not ported. Star formation is not

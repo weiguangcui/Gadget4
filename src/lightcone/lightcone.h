@@ -95,7 +95,29 @@ class lightcone : public parameters
 
   void lightcone_init_intposconverter(double linklength);
 
-  int lightcone_test_for_particle_addition(particle_data *P, integertime time0, integertime time1, double dt_drift);
+  /* Counts of the light-cone entries that a drift creates (counting mode of lightcone_test_for_particle_addition()). The light-cone
+   * buffers can only be resized while no fixed memory block lies behind them, i.e. while the neighbour tree is freed at a domain
+   * decomposition; the entries of a synchronization point are therefore counted first, and created afterwards in the drift of all
+   * particles, for which the buffers are then large enough. */
+  struct lightcone_count
+  {
+    long long nparticles = 0; /* entries of the particle light-cones */
+    long long nmassmap   = 0; /* entries of the mass maps */
+    int *nmassmap_task   = NULL; /* entries of the mass maps per task that bins their pixels (NTask entries) */
+  };
+
+  int lightcone_test_for_particle_addition(particle_data *P, integertime time0, integertime time1, double dt_drift,
+                                           const double *vel_drift, const double *vel_store, lightcone_count *count = NULL);
+  bool lightcone_particle_velocities(particle_data *P, sph_particle_data *SphP, double *vel_drift, double *vel_store);
+  int lightcone_buffers_too_small(void);
+  void lightcone_resize_buffers(void);
+
+  /* buffer sizes wanted at the next point at which the buffers can be resized; 0: keep */
+  int TargetMaxPartLp = 0;
+  int TargetMaxPartMp = 0;
+  /* the buffer sizes needed in the present step, determined by lightcone_buffers_too_small(): a buffer is never shrunk below them */
+  long long NeedMaxPartLp = 0;
+  long long NeedMaxPartMp = 0;
 
   void register_parameters(void);
 
@@ -179,7 +201,7 @@ class lightcone : public parameters
   boxorigin BoxOrigin[LIGHTCONE_MAX_NUMBER_ORIGINS];
 
   void lightcone_init_geometry(char *fname);
-  void lightcone_add_position_particles(particle_data *P, double *pos, double ascale, int oindex);
+  void lightcone_add_position_particles(particle_data *P, double *pos, double ascale, int oindex, const double *vel);
   int lightcone_init_times(void);
   int lightcone_init_boxlist(void);
   bool lightcone_is_cone_member(int i, int cone);

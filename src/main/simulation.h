@@ -140,6 +140,9 @@ class sim : public pinning, public test_io_bandwidth
 #ifdef VORONOI
   void calculate_non_standard_physics_prior_mesh_construction(void);
 #endif
+#ifdef LIGHTCONE
+  void drift_all_particles_into_lightcone(void);
+#endif
   integertime find_next_outputtime(integertime ti_curr);
   double measure_cpu_performance(MPI_Comm Communicator);
   double measure_hyper_cube_speed(const char *tag, MPI_Comm Communicator);

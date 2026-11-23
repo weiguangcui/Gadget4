@@ -345,7 +345,11 @@ int simparticles::drift_particle(particle_data *P, sph_particle_data *SphP, inte
 
 #ifdef LIGHTCONE
   if(ignore_light_cone == false)
-    buffer_full_flag = LightCone->lightcone_test_for_particle_addition(P, time0, time1, dt_drift);
+    {
+      double vel_drift[3], vel_store[3];
+      if(LightCone->lightcone_particle_velocities(P, SphP, vel_drift, vel_store))
+        buffer_full_flag = LightCone->lightcone_test_for_particle_addition(P, time0, time1, dt_drift, vel_drift, vel_store);
+    }
 #endif
 
   double posdiff[3];

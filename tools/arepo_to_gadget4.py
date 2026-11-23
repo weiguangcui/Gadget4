@@ -123,7 +123,8 @@ PARAM_RENAME_PATTERNS = [
 ]
 
 # AREPO parameters without a counterpart in GADGET-4
-PARAM_DROP = {"ResubmitOn", "ResubmitCommand", "TypeOfTimestepCriterion", "MultipleDomains"}
+# (ErrTolThetaSubfind: AREPO's opening angle of SUBFIND's tree walks; GADGET-4's SUBFIND uses its gravity tree's criterion)
+PARAM_DROP = {"ResubmitOn", "ResubmitCommand", "TypeOfTimestepCriterion", "MultipleDomains", "ErrTolThetaSubfind"}
 
 # AREPO run-time switches that are compile-time options in GADGET-4: value required by the configuration
 PARAM_SWITCH = {"CoolingOn": "COOLING", "StarformationOn": "STARFORMATION", "PeriodicBoundariesOn": "PERIODIC"}

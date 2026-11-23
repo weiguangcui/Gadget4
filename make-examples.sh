@@ -64,3 +64,9 @@ make -j 8 DIR=examples/sfr_box_3d
 
 # Moving-mesh hydrodynamics with open gravity in the periodic box of the cells (GRAVITY_NOT_PERIODIC); see its README.md.
 make -j 8 DIR=examples/evrard_open_3d
+
+# Moving-mesh hydrodynamics with GADGET-4's analysis modules: FoF and SUBFIND, light-cones (needs chealpix and cfitsio),
+# merger trees (each of the last two also has an SPH version, Config-sph.sh); see the README.md in each directory.
+make -j 8 DIR=examples/cosmo_box_adiabatic_3d
+make -j 8 DIR=examples/lightcone_3d
+make -j 8 DIR=examples/mergertree_box_3d

@@ -992,7 +992,7 @@ void fof<partset>::fof_compute_group_properties(int gr, int start, int len)
 #endif
 
 #ifdef STARFORMATION
-      if(Tp->P[index].getType() == 0)
+      if(Tp->has_hydro_data(index))
         Group[gr].Sfr += Tp->SphP[index].Sfr;
 #endif
 

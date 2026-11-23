@@ -140,6 +140,14 @@ class lcparticles : public intposconvert, public setcomm
 
   inline MyFloat get_Hsml(int i) { return 0; }
 
+  /* light-cone particles carry no gas data (SphP == NULL): gas on the light-cone is treated like collisionless particles by the
+   * domain decomposition, FoF and SUBFIND */
+  inline bool has_hydro_data(int n) { return false; }
+
+  /* light-cone particles carry no gas data: FoF starts the search for the nearest primary particle from a fraction of the
+   * linking length */
+  inline MyFloat get_fof_nearest_start_radius(int i) { return 0; }
+
   inline MyFloat get_DtHsml(int i) { return 0; }
 
   inline MyFloat get_OldAcc(int i) { return 0; }

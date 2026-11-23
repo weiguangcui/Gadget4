@@ -136,7 +136,7 @@ double domain<simparticles>::domain_get_cost_summed_over_timebins(int i)
       if(bin >= Tp->P[i].TimeBinGrav)
         cost += GravCostNormFactors[n] * Tp->P[i].GravCost;
 
-      if(Tp->P[i].getType() == 0)
+      if(Tp->has_hydro_data(i))
         {
 #ifdef SUBFIND
           if(Mode == COLL_SUBFIND)
@@ -191,7 +191,7 @@ void domain<partset>::domain_determineTopTree(void)
 
       mp[i].cost += NormFactorLoad;
 
-      if(Tp->P[i].getType() == 0)
+      if(Tp->has_hydro_data(i))
         mp[i].cost += NormFactorLoadSph;
 
       sum += mp[i].cost;

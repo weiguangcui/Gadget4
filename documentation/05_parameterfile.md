@@ -1236,9 +1236,9 @@ The parameters of this section exist only if the code is compiled
 with `VORONOI`. They are taken over from AREPO with their names and
 meanings. In a `VORONOI` build the SPH parameter `ArtBulkViscConst`
 does not exist, `CourantFac` refers to the cell radius divided by the
-signal speed, and `DesNumNgb` and `MaxNumNgbDeviation` are only used
-for a first guess of the search radius when the first mesh is
-constructed.
+signal speed, and `DesNumNgb` and `MaxNumNgbDeviation` are used for a
+first guess of the search radius when the first mesh is constructed
+and, with `SUBFIND`, for SUBFIND's density estimate (as in AREPO).
 
 All parameters of this section are in use.
 

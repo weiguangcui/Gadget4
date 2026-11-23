@@ -35,8 +35,8 @@ being ported to GADGET-4 as a compile-time alternative to SPH (option
 `VORONOI`). At present gas in a periodic box can be simulated in 1D, 2D and
 3D, with local timesteps, self-gravity (periodic or open), refinement and
 derefinement, passive scalars, and GADGET-4's cooling and star formation, in
-static and comoving coordinates, on any number of MPI ranks; the group finders are not yet
-available with gas cells. See [documentation/12_moving_mesh.md](documentation/12_moving_mesh.md)
+static and comoving coordinates, on any number of MPI ranks; FoF, SUBFIND,
+merger trees and light-cones work with gas cells. See [documentation/12_moving_mesh.md](documentation/12_moving_mesh.md)
 for usage, status and test results, and
 [documentation/moving_mesh_design.md](documentation/moving_mesh_design.md)
 for the design.

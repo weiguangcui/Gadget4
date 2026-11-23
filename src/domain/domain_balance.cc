@@ -70,7 +70,7 @@ void domain<partset>::domain_special_check(int mode, int ndomains)
 
       load[n] += NormFactorLoad;
 
-      if(Tp->P[i].getType() == 0)
+      if(Tp->has_hydro_data(i))
         {
           for(int k = 0; k < NumTimeBinsToBeBalanced; k++)
             {
@@ -151,7 +151,7 @@ void domain<partset>::domain_combine_multipledomains(void)
 
       load[no] += NormFactorLoad;
 
-      if(Tp->P[i].getType() == 0)
+      if(Tp->has_hydro_data(i))
         {
           for(int k = 0; k < NumTimeBinsToBeBalanced; k++)
             {

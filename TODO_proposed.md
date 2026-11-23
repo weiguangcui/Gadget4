@@ -258,7 +258,7 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
     `galaxy_merger_star_formation_3d` pass `check.py`. These two examples are not gates any more.
   - The merger example's `create.py` runs AREPO itself with `ADDBACKGROUNDGRID` to turn SPH ICs into mesh ICs.
     Use those AREPO-made ICs for both codes unless `ADDBACKGROUNDGRID` is ported.
-- [ ] **M10 Analysis compatibility.** FoF/SUBFIND, lightcones and merger trees work on mesh runs.
+- [x] **M10 Analysis compatibility.** FoF/SUBFIND, lightcones and merger trees work on mesh runs.
 - [ ] **M11 Optional features** (per D2). MHD gates: `alfven_wave_1d`, `mhd_shocktube_1d`, `current_sheet_2d`.
   Scope decided by the user on 2026-11-21: `REFINEMENT_HIGH_RES_GAS` (needed by `cosmo_zoom_adiabatic_3d`), MHD,
   `ONEDIMS_SPHERICAL` (`polytrope_1d_spherical`) and `OPTIMIZE_MEMORY_USAGE`. (`mhd_shocktube_1d` needs reflective
@@ -727,3 +727,58 @@ Five earlier tests rerun: identical to their earlier runs.
   open and periodic sums differ closer to the open one; energy change 0.2346 against AREPO's 0.2340: **passed**. The
   same run with periodic gravity fails the force test.
 - M11: `REFINEMENT_HIGH_RES_GAS`, MHD, `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE`.
+
+### 2026-11-21 to 2026-11-23: M10 Analysis compatibility (done)
+
+Surveys of FoF/SUBFIND, light-cones and merger trees done (four read-only surveys). User decisions 23 to 26 (design
+document, section 17). Work plan:
+- A. FoF/SUBFIND: in `create_snapshot_if_desired` under VORONOI, compute output gradients first, free mesh, connectivity
+  and neighbour tree before FoF, and rebuild tree and mesh after the particles are back (AREPO: fof.c, io.c); handle the
+  STARFORMATION domain decomposition; cell radius as start radius in `fof_nearest`; RST_FOF branch for cells (no
+  u-to-entropy conversion, recompute cell fields); remove the refusal in constants.h. Gate `cosmo_box_adiabatic_3d`
+  (AREPO's L8n32 ICs with gas, adiabatic, FOF+SUBFIND, compared with AREPO; internal: runs with and without FOF bitwise
+  equal, on-the-fly catalogue equal to RST_FOF, restart across a FoF output).
+- B. Light-cones: crossing test with the drift of the mesh-generating point; momentum/mass stored; dissolved cells
+  skipped; buffer growth while fixed blocks exist fixed in both builds; light-cone groups with gas fixed in both builds.
+  Gate: light-cone test from `zeldovich_3d` (entries consistent with the snapshots; SPH build as control).
+- C. Merger trees: no change for cells (decision 25); fix the uninitialised fields of the post-processing; ID overflow
+  check in the refinement. Gate: trees built and consistent, main branches against SPH and dark-matter-only runs.
+
+
+Progress on 2026-11-22:
+- A implemented. Gate `cosmo_box_adiabatic_3d` (8 ranks, 20 min): mass conserved, a catalogue at every output, all of
+  AREPO's massive groups matched at every output; it fails the limits fixed before the run for the position of the groups
+  (median 0.12 to 0.16 R200 at four of five outputs, limit 0.1), the subhalo masses (0.076 and 0.053 at two outputs, limit
+  0.05) and the ten most massive groups at a = 0.25 (0.126, limit 0.05). AREPO run on 6 instead of 8 ranks fails the same
+  position and subhalo-mass limits against its own 8-rank run (0.12 to 0.16 R200; 0.063); the top-ten failure at a = 0.25
+  comes from two FoF bridges (GADGET-4 joins AREPO's groups 6 and 9, and 7 and 25). The DM particles of GADGET-4 and AREPO
+  differ by a median of 1.6 kpc/h at z = 3 (AREPO against AREPO: 0.004), as two TreePM codes at ErrTolForceAcc 0.0025 do.
+  Decision on the gate criteria needed from the user (do not loosen them without asking).
+- Catalogue on the fly (8 ranks) equal to RST_FOF on the same snapshot (4 ranks): all groups and subhalos matched, lengths
+  per type and most-bound IDs identical, properties to 1.4e-12 (only groups of equal length are listed in another order).
+- B: chealpix and cfitsio are not installed; the Ubuntu packages are unpacked in `~/mm-reference/local/healpix`
+  (`HEALPIX_DIR` in `Makefile.path.ubuntu`). The first light-cone run found that `make_list_of_active_particles()` drifts
+  particles before the count; the drift of all particles is now done right after `mark_active_timebins()`, and a buffer
+  that must grow does so with a domain decomposition (the neighbour tree cannot be rebuilt for particles outside their
+  domain). `lightcone_3d` corrected before its first complete run: output list spacing (GADGET-4 refuses outputs closer than
+  `MaxSizeTimestep`), image labels in C2/C3 (round((x - x_0) / L) instead of floor(x / L)), C5 per mass-map shell with the
+  full-sky cone from a = 0.966 (the outermost shell begins at 0.9669).
+- Code review of all M10 changes (workflow, reviewers per area with skeptical verification): fixed `Lp.TotNumGas`
+  (uninitialised, decides the light-cone linking length), the PS copy in `move_collisionless_particle()` (uninitialised
+  pointer before the first FoF output; removed), shrinking of the mass-map buffer below the need of the next binning;
+  `VORONOI` now refuses `ONEDIMS` with `LIGHTCONE` and `OUTPUT_NON_SYNCHRONIZED_ALLOWED`.
+- Gates with the user's decisions of 2026-11-23 (design document, decisions 27 to 30): `cosmo_box_adiabatic_3d` passes
+  within AREPO's scatter envelope (AREPO's 6-rank run kept in `~/mm-reference/arepo-351aa81/arepo/run/scatter/`);
+  `lightcone_3d` passes with the corrected checker (mesh and SPH: C3 exact, C4 6.9e-5 and 1.4e-5 Mpc/h, C5 2e-15);
+  `mergertree_box_3d` passes (test B against the closer control). Light-cone groups with gas run in both builds (smoke
+  tests). SPH regression bitwise identical. RST_FOF metallicity fixed in both builds (decision 30).
+- Restart across a FoF output first differed from the uninterrupted run: at a restart the zero `MinEgySpec` of the
+  parameter file replaced the floor derived from `MinGasTemp` (port bug since M4/M5, hidden in earlier restart tests,
+  whose gas never reached the floor); fixed in `restart::load()`.
+- Further checks: restart across a FoF output bitwise identical (after the fix); runs with and without FoF differ by
+  amplified round-off (median 7e-4 kpc/h at a = 0.333, AREPO's own rank scatter 0.027; AREPO's `fof_fof()` makes an extra
+  domain decomposition, so its runs differ too); light-cone negative control (crossing with the fluid velocity) fails C4
+  with 8.3e-2 Mpc/h; review of the late fixes without findings; regression of `sedov_3d`, `sedov_refine_3d`,
+  `scalar_refine_3d`, `zeldovich_3d`, `evrard_3d` with the current checkers: all pass (the failing entries in
+  `gadget4-runs/results.json` were stale, from before the checker decisions); SPH regression bitwise identical.
+- M10 done. Next: M11 (`REFINEMENT_HIGH_RES_GAS`, MHD, `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE`).

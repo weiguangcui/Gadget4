@@ -117,6 +117,11 @@ void restart::load(sim *Sim_ptr)
         }
     }
 
+#ifdef VORONOI
+  /* a minimum specific energy of zero in the parameter file means: derived from MinGasTemp (see there) */
+  Sim->NgbTree.set_minimum_specific_energy();
+#endif
+
   /* change in the output list table is always allowed */
   All.OutputListLength = all.OutputListLength;
   memcpy(All.OutputListTimes, all.OutputListTimes, sizeof(double) * All.OutputListLength);

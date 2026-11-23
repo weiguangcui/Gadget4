@@ -197,6 +197,11 @@ int voronoi::do_refinements(void)
       for(i = 0; i < D->ThisTask; i++)
         newid += list[i];
 
+      /* new in GADGET-4: the IDs must stay below the bit that marks formerly most bound particles (idstorage.h) */
+      if((unsigned long long)All.MaxID + (unsigned long long)countall > (unsigned long long)ID_MAX)
+        Terminate("refinement: the new cell IDs would exceed the largest ID (MaxID=%llu, new cells %lld); use larger IDs",
+                  (unsigned long long)All.MaxID, (long long)countall);
+
       All.MaxID += countall;
 
       Mem.myfree(list);

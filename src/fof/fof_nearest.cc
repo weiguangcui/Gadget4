@@ -274,8 +274,8 @@ double fof<partset>::fof_find_nearest_dmparticle(void)
       if(is_type_secondary_link_type(Tp->P[n].getType()))
         {
           Tp->fof_nearest_distance[n] = MAX_REAL_NUMBER;
-          if(Tp->P[n].getType() == 0 && Tp->SphP[n].Hsml > 0)
-            Tp->fof_nearest_hsml[n] = Tp->SphP[n].Hsml;
+          if(Tp->P[n].getType() == 0 && Tp->get_fof_nearest_start_radius(n) > 0)
+            Tp->fof_nearest_hsml[n] = Tp->get_fof_nearest_start_radius(n);
           else
             Tp->fof_nearest_hsml[n] = 0.1 * Tp->LinkL;
 

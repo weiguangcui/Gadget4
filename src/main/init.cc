@@ -442,6 +442,31 @@ void sim::init(int RestartSnapNum)
       Sp.PS = (subfind_data *)Mem.mymalloc_movable(&Sp.PS, "PS", Sp.MaxPart * sizeof(subfind_data));
       memset(Sp.PS, 0, Sp.MaxPart * sizeof(subfind_data));
 
+#ifdef STARFORMATION
+      /* the metallicity is read into P, but written for gas from SphP, which is set only further below: copied here, otherwise
+       * the snapshot written again with the groups has zero metallicity for all gas (decision 30 of the moving-mesh design) */
+      for(int i = 0; i < Sp.NumGas; i++)
+        {
+          Sp.SphP[i].Metallicity     = Sp.P[i].Metallicity;
+          Sp.SphP[i].MassMetallicity = Sp.SphP[i].Metallicity * Sp.P[i].getMass();
+        }
+#endif
+
+#ifdef VORONOI
+      /* cells store the specific internal energy itself. The cell fields written again with the snapshot below are read from
+       * it if present (snap_io.cc); the others are derived here (Center as in AREPO's init.c) */
+      for(int i = 0; i < Sp.NumGas; i++)
+        {
+          if(Sp.SphP[i].Volume == 0 && Sp.SphP[i].Density > 0)
+            Sp.SphP[i].Volume = Sp.P[i].getMass() / Sp.SphP[i].Density;
+
+          if(Sp.SphP[i].Center[0] == 0 && Sp.SphP[i].Center[1] == 0 && Sp.SphP[i].Center[2] == 0)
+            Sp.intpos_to_pos(Sp.P[i].IntPos, Sp.SphP[i].Center);
+
+          Sp.SphP[i].set_thermodynamic_variables();
+          Sp.SphP[i].Csnd = Sp.SphP[i].get_sound_speed();
+        }
+#else
       for(int i = 0; i < Sp.NumGas; i++)
         {
           if(ThisTask == 0 && i == 0)
@@ -449,6 +474,7 @@ void sim::init(int RestartSnapNum)
 
           Sp.SphP[i].Entropy = GAMMA_MINUS1 * Sp.SphP[i].Entropy / pow(Sp.SphP[i].Density * All.cf_a3inv, GAMMA_MINUS1);
         }
+#endif
 
       /* First, we save the original location of the particles, in order to be able to revert to this layout later on */
       for(int i = 0; i < Sp.NumPart; i++)

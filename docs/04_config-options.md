@@ -770,9 +770,15 @@ options, `INITIAL_CONDITIONS_CONTAIN_ENTROPY`, `OUTPUT_ENTROPY`,
 `LEAN` or `RANDOMIZE_DOMAINCENTER`. In 2D and 3D the code needs the
 GMP library for exact geometric predicates. With `TWODIMS` or
 `ONEDIMS` the mesh is two- or one-dimensional. For the time being,
-`VORONOI` can also not be combined with `FOF`, `LIGHTCONE`,
-`ISOTHERM_EQS` and the stretched boxes (`LONG_X_BITS` etc.); these
-restrictions are lifted as the port proceeds. With `ONEDIMS`,
+`VORONOI` can also not be combined with `ISOTHERM_EQS`,
+`GRAVITY_TALLBOX`, `OUTPUT_NON_SYNCHRONIZED_ALLOWED` (as in AREPO,
+snapshots are written at synchronization points) and the stretched
+boxes (`LONG_X_BITS` etc.), and light-cones are not available in 1D;
+some of these restrictions may be lifted later. With `FOF`, the mesh is
+freed before the group finding at an output and built again after it,
+as in AREPO. On a light-cone (`LIGHTCONE`), a cell is recorded where
+its mesh-generating point crosses it, with the fluid velocity
+(momentum over mass) of the cell. With `ONEDIMS`,
 `FORCE_EQUAL_TIMESTEPS` is required, because the 1D mesh always
 contains all cells. `STARFORMATION` cannot be combined with `ONEDIMS`
 or with `VORONOI_STATIC_MESH` (a cell turned into a star would stay in
@@ -1439,7 +1445,11 @@ particles cross the backwards lightcone. The geometry of the lightcone
 specified in the parameterfile. If needed, also periodic replications
 of the box are used to fill the lightcone volume. Note that either
 `LIGHTCONE_PARTICLES` or `LIGHTCONE_MASSMAPS`, or both, need to be
-selected as well if this option is activated.
+selected as well if this option is activated. All particles are
+drifted at the beginning of every step, and the crossings of that
+drift are counted first; if a lightcone buffer is too small for them,
+it is enlarged before the drift, together with a domain decomposition.
+The lightcone output needs the libraries chealpix and cfitsio.
 
 -------
 

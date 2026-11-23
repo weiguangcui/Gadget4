@@ -128,9 +128,11 @@ Further checks added in M2 (`data/constants.h`):
   No such stop is left.
 - Added in M3: `ONEDIMS` requires `FORCE_EQUAL_TIMESTEPS` (section 20); `ISOTHERM_EQS` and the stretched
   boxes (`LONG_X_BITS` etc.) are not available yet.
-- Temporary: `VORONOI` cannot be combined with `LIGHTCONE` (until M10), `FOF`/`SUBFIND` (M10),
-  `COOLING`/`STARFORMATION` (M9) and `ADAPTIVE_HYDRO_SOFTENING` (M6). Each check is removed by the
-  milestone that ports the coupling.
+- Temporary checks for `LIGHTCONE` and `FOF`/`SUBFIND` (removed in M10), `COOLING`/`STARFORMATION` (M9)
+  and `ADAPTIVE_HYDRO_SOFTENING` (M6) are gone. `GRAVITY_TALLBOX` is refused (M9, section 25.6).
+- Added in M10: light-cones are not available with `ONEDIMS` (the 1D ordering of the domain decomposition exists for
+  the simulation particles only), and `OUTPUT_NON_SYNCHRONIZED_ALLOWED` is refused (as AREPO, snapshots are written at
+  synchronization points only, where the mesh exists).
 
 3.2 New directories and files
 -----------------------------
@@ -519,8 +521,8 @@ branch:
   the fluid velocities. Both, and `MaxCsnd`, are set when the tree is built, exchanged for the top-level
   leaves and updated by `update_velocities()`. Updating `MaxCsnd` is new: AREPO (and GADGET-4's SPH) set
   it only when the tree is built, which is not enough for the timestep walk (section 9).
-- Light-cone crossing tests use the drift velocity, hence `VelVertex` for cells. Until M10,
-  `LIGHTCONE` together with `VORONOI` is a build error.
+- Light-cone crossing tests use the drift velocity, hence `VelVertex` for cells. Done in M10
+  (section 26.3).
 
 
 9. Timesteps
@@ -633,6 +635,14 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   The static-mesh case rebuilds the mesh once after restart, as AREPO does. AREPO does the same:
   its restart files hold the connectivity list but no tessellation (`io/restart.c`), and `run.c`
   calls `create_mesh()` after a restart.
+  **Correction (M10):** `MinEgySpec` (GADGET-4's parameter, changeable on restart) of zero means, as in
+  AREPO, that the minimum specific energy is derived from `MinGasTemp` (`voronoi::mesh_prepare()`).
+  At a restart, GADGET-4 replaced the derived value with the zero of the parameter file after the
+  restart files were read, so the resumed run had no floor (AREPO derives it in `begrun1()`, before
+  its restart files are read, from where the derived value is copied). It is now derived again after
+  the parameters are updated (`restart::load()`, `voronoi::set_minimum_specific_energy()`). Found in
+  M10 with a restart of `cosmo_box_adiabatic_3d`, whose gas cools adiabatically below `MinGasTemp`;
+  the earlier restart tests had no gas at the floor.
 - **Tracking cells over time.** Not saving the mesh loses nothing for tracking. The mesh is derived
   data: it is fully determined by the positions of the mesh-generating points and is rebuilt at
   every sync point anyway. A cell's identity is the `ParticleID` of its generating point, which is
@@ -658,11 +668,18 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   GADGET-4's existing code; a cell that is converted is removed from the gas list, and its volume
   is taken over by neighbours at the next mesh build (AREPO's default without `SFR_KEEP_CELLS`).
   Done in M9 (section 25).
-- **FoF / SUBFIND.** They use gas `Density`, `Sfr`, thermal energy and `Hsml`. Under `VORONOI` these
-  read the cell fields, with the cell radius (section 7) in place of the smoothing length. Done in M10.
-- **Light-cones, merger trees.** Light-cones: see section 8. Merger trees rely on stable IDs;
-  refinement creates new IDs and derefinement removes cells, which is the same situation as with
-  star formation today. Done in M10.
+- **FoF / SUBFIND.** (Corrected in M10.) They read few gas data: the star formation rate, the
+  specific internal energy (through `get_utherm_from_entropy()`, which returns `Utherm` for cells) and,
+  as the start radius of FoF's search for the nearest dark-matter particle, `Hsml`, for which cells
+  take the cell radius (section 7), as in AREPO. Their densities are their own dark-matter kernel
+  estimates; they use neither the gas density nor the neighbour tree. The work for cells is the memory
+  and the particle order at the output: FoF and SUBFIND move particles between tasks and reallocate
+  them, so the mesh, its connectivity and the neighbour tree are freed before and built again after
+  them (section 26). Done in M10.
+- **Light-cones, merger trees.** (Corrected in M10.) Light-cones: see section 8 and section 26.
+  Merger trees rely on stable IDs. GADGET-4's star formation converts particles without creating new
+  IDs; refinement is the only process that creates IDs (from `All.MaxID`), and derefinement removes
+  cells; a new cell inherits the merger-tree fields of its parent (decision 25). Done in M10.
 - **`GENERATE_GAS_IN_ICS`.** Works unchanged: it creates type-0 particles offset from the dark
   matter; the mesh is built from them at start-up.
 
@@ -857,6 +874,7 @@ footprint. The measured footprint is reported in M4 and M12.
 | 20 | With `STARFORMATION`, the metallicity of GADGET-4's model is an advected scalar of the cells (M9) | public AREPO has no metals; without advection, metals would not move with the gas | none for AREPO's tests |
 | 21 | `PassiveScalars` is read from the initial conditions if present and set to zero otherwise; AREPO requires the field (M9) | GADGET-4's I/O convention for optional fields | none if the field is given |
 | 22 | Open gravity (`GRAVITY_NOT_PERIODIC`): every particle wraps at the faces of the box, also collisionless ones; AREPO lets collisionless particles leave the box (it wraps only gas cells) and enlarges its tree. Not available with `PMGRID`, FMM, comoving integration or a cosmological constant in physical coordinates (GADGET-4 stops for the last in every periodic run; AREPO adds the term with open gravity) (M9) | GADGET-4's integer positions cover exactly the box | particles that reach a face of the box jump to the opposite face, also gravitationally; none in the gate test. AREPO's `galaxy_merger_star_formation_3d` has about 10 per cent of its mass (mostly dark matter halo) outside the box by its end (t = 3), which then differs |
+| 23 | Group finding at an output: no extra domain decomposition before FoF (AREPO's `fof_fof()` makes one); the mesh, the neighbour tree and the connectivity list are freed before FoF and SUBFIND and the mesh is built again after them, without the connectivity list (AREPO keeps the list through its domain decomposition) (M10, section 26.1) | GADGET-4's group finders move the particles between tasks and give them back in their order themselves; the connectivity is dropped at every domain decomposition anyway (item 1) | runs with and without FoF differ by amplified round-off, as AREPO's do (section 26.7) |
 
 
 17. Decisions
@@ -896,6 +914,31 @@ Decided by the user on 2026-11-21 (questions found in M5 to M9, items 14 to 18 b
 21. Open gravity with a periodic mesh box (item 18): implemented in M9.
 22. M11 ports `REFINEMENT_HIGH_RES_GAS`, MHD, `ONEDIMS_SPHERICAL` and `OPTIMIZE_MEMORY_USAGE` (the last also settles
     proposal 12).
+
+Decided by the user on 2026-11-21 for M10:
+
+23. Light-cones: a cell is recorded where its mesh-generating point crosses the light-cone (it moves with the vertex
+    velocity); the velocity stored for it is momentum over mass (the fluid velocity in the middle of the step).
+24. `LIGHTCONE_PARTICLES_GROUPS` with gas, which fails also in unmodified GADGET-4, is made to work in both builds.
+25. A cell created by refinement inherits all merger-tree fields of its parent (`PrevSubhaloNr`, `PrevSizeOfSubhalo`,
+    `PrevRankInSubhalo`), as it does now.
+26. Pre-existing GADGET-4 bugs met in M10 (uninitialised fields in the merger-tree post-processing; light-cone buffers
+    resized while fixed memory blocks exist) are fixed in both builds.
+
+Decided by the user on 2026-11-23 for the M10 gates (section 26):
+
+27. `cosmo_box_adiabatic_3d`: AREPO run on 6 instead of 8 ranks fails limits a, c and d of the checker against its own
+    8-rank run. Each of these limits becomes max(fixed limit, 2 x the value of AREPO's 6-rank run against its 8-rank run at
+    that output) (AREPO's scatter envelope; the 6-rank run is kept in `~/mm-reference/arepo-351aa81/arepo/run/scatter/`).
+    Test b (sorted masses of the ten most massive groups) is reported but not tested: one FoF bridge reorders the list.
+28. `lightcone_3d`: the corrections of its checker after the first runs are approved: image labels relative to the first
+    snapshot (C2, C3), the mass maps compared shell by shell with the full-sky cone from a = 0.966 (C5), and the comoving
+    distance of C3 computed as GADGET-4 computes it (its table, up to 1.7e-3 Mpc/h below the analytic value).
+29. `mergertree_box_3d`, test B: the main progenitor of the mesh run must share more than half of its dark matter with
+    that of the SPH or of the dark-matter-only run (GADGET-4 chooses main progenitors by the most bound particles; at a
+    near-equal merger the SPH tree follows the other progenitor).
+30. The metallicity of the gas in the snapshot rewritten by the group finding on a snapshot (`RST_FOF`) is set (it was zero,
+    an upstream GADGET-4 bug); fixed in both builds.
 
 Still a proposal:
 
@@ -1606,3 +1649,179 @@ uses `GRAVITY_NOT_PERIODIC`, still cannot be run: it needs `CELL_CENTER_GRAVITY`
 - `gas_access.h` has no function that adds mass with given velocity, energy and scalars (stellar mass return, wind
   recoupling); it is to be added with the first model that needs it, with a test.
 - FoF, SUBFIND and light-cones with cells: M10.
+
+
+26. M10: analysis compatibility
+===============================
+
+FoF, SUBFIND, merger trees and light-cones work with cells. Decisions 23 to 26 (section 17) were taken by the user for
+this milestone. The gate results and open points are in sections 26.2, 26.4 and 26.6.
+
+26.1 FoF and SUBFIND
+--------------------
+
+GADGET-4's group finders read few gas data (section 13): the star formation rate, the specific internal energy and a start
+radius for FoF's search for the nearest dark-matter particle. What needs care with cells is memory and particle order:
+FoF and SUBFIND move the particles between tasks, allocate their own storage and give the particles back in another order.
+
+- **Output with group finding** (`sim::create_snapshot_if_desired()`, as AREPO's `fof_fof()` in `fof/fof.c` and
+  `savepositions()` in `io/io.c`): the output gradients (`UPDATE_GRADIENTS_FOR_OUTPUT`) are computed first, while the mesh
+  of the synchronization point exists and the cells are in their order; then the mesh, the connectivity of the cells and
+  the neighbour tree are freed (a cell dissolved by the derefinement must not be left at this point, as AREPO checks);
+  after the output the time bins, the neighbour tree and the mesh of the synchronization point are built again, because the
+  first half-step of the next step uses it. With `STARFORMATION`, GADGET-4's extra domain decomposition before FoF does
+  not build the tree (it is built after the output). Without `FOF`, the output path is unchanged (the mesh is kept).
+- **Start radius** of the search for the nearest primary particle (`fof/fof_nearest.cc`): the cell radius, as in AREPO
+  (`fof_nearest.c` uses `get_cell_radius()`), through the new accessor `get_fof_nearest_start_radius()` (smoothing length
+  in SPH; zero, i.e. a fraction of the linking length, for light-cone particles).
+- **Group finding on a snapshot** (`RST_FOF`, `init.cc`): cells keep their specific internal energy (no conversion to
+  entropy); the cell fields that the snapshot is written again with (volume, centre of mass, gradients, ...) are read if
+  present (`READ_IF_PRESENT` for `RST_FOF` only, `snap_io.cc`), the others are derived (volume from mass and density,
+  centre from the position, pressure and sound speed).
+- **Refinement** (`mesh/refinement.cc`): `move_collisionless_particle()` no longer copies the SUBFIND data (`PS`). They
+  exist only while the group finder runs, never during the refinement; AREPO copies them from a freed array (latent bug).
+  In GADGET-4 the copy stopped the code after the first FoF output (`PS` is then NULL) and read an uninitialised pointer
+  before it.
+
+26.2 Gate: `cosmo_box_adiabatic_3d`
+-----------------------------------
+
+AREPO's L8n32 initial conditions (7.5 Mpc/h, 32^3 dark-matter particles) with a gas cell added next to each particle
+(`create.py`), adiabatic, refinement and derefinement, FoF and SUBFIND at z = 3, 2, 1, 0.5 and 0, run by both codes on 8
+ranks (AREPO with `DO_NOT_RANDOMIZE_DOMAINCENTER`); GADGET-4 takes 20 min, AREPO 14 min. The checker compares the
+catalogues at every output with at least 5 groups of at least 100 dark-matter particles (decision 27):
+
+| output | massive groups (G4/AREPO) | matched | median abs(dpos)/R200 (limit) | median dM200/M200 (limit) | central subhalo dM/M (limit) |
+|--------|---------------------------|---------|-------------------------------|---------------------------|------------------------------|
+| z = 3  | 8 / 8   | 8 / 8   | 0.159 (0.312) | 0.046 (0.071) | 0.076 (0.127) |
+| z = 2  | 13 / 13 | 13 / 13 | 0.141 (0.247) | 0.041 (0.078) | 0.039 (0.069) |
+| z = 1  | 15 / 15 | 15 / 15 | 0.061 (0.100) | 0.019 (0.074) | 0.041 (0.125) |
+| z = 0.5| 16 / 17 | 17 / 17 | 0.119 (0.306) | 0.039 (0.090) | 0.053 (0.087) |
+| z = 0  | 17 / 17 | 17 / 17 | 0.156 (0.290) | 0.040 (0.068) | 0.038 (0.055) |
+
+The gas fractions of the matched groups and of the bound parts of their central subhalos agree to 0.002 to 0.007 (limit
+0.02); the total mass is conserved to 1e-12. With the limits fixed before the first run (0.1, 0.05, 0.05) the run failed
+at four outputs in the positions and at two in the subhalo masses, and in the sorted masses of the ten most massive groups at
+z = 3 (0.126, limit 0.05). AREPO run on 6 ranks fails the same position and subhalo-mass limits against its own 8-rank run
+(0.048 to 0.156 R200; 0.028 to 0.063). The offsets point in no common direction and grow as the groups get smaller (0.03
+to 0.04 R200 for the groups of 1000 to 3000 particles, up to 0.66 R200 for those of 100 to 200): the potential minimum of
+a small group moves with every small change of the particles. The top-ten failure at z = 3 comes from two FoF bridges
+(GADGET-4's group of 217 particles is AREPO's groups of 118 and 89 particles, its group of 144 AREPO's of 107 and 25). The
+dark-matter particles of the two codes differ by a median of 1.6 kpc/h at z = 3 (a quarter of the softening; AREPO against
+AREPO: 0.004 kpc/h), as expected from two different TreePM codes at `ErrTolForceAcc` = 0.0025. The FoF linking lengths are
+identical (46.88 kpc/h). The user decided (decision 27) to judge the run against AREPO's scatter envelope; with it the
+gate passes.
+
+26.3 Light-cones
+----------------
+
+Public AREPO has no light-cones; the code is GADGET-4's (`lightcone/`), used for cells as follows (decision 23):
+
+- **Crossing.** A cell is recorded where its mesh-generating point crosses the light-cone: the crossing test uses the
+  velocity with which the drift moves the point, the vertex velocity, and the velocity stored for the entry is momentum
+  over mass (the fluid velocity; in the middle of the step, see section 8). Cells dissolved by the derefinement (mass zero)
+  are skipped. `lightcone::lightcone_particle_velocities()` returns the two velocities (both `P.Vel` for all other
+  particles); `drift_particle()` passes them to the crossing test.
+- **Buffers (decision 26, both builds).** GADGET-4 enlarges a light-cone buffer when an entry does not fit, wherever the
+  entry is created, and shrinks it after an output or a binning of the mass maps. The buffers are movable memory blocks;
+  with fixed blocks behind them (e.g. the shared-memory arrays of the neighbour tree) the resize stops the code
+  ("behind block=... there are subsequent non-movable allocated blocks"). Now all particles are drifted at the beginning of
+  every step, right after the active time bins are marked and before any other function drifts particles
+  (`sim::drift_all_particles_into_lightcone()`; GADGET-4 did this with `LIGHTCONE_MASSMAPS` and
+  `LIGHTCONE_PARTICLES_GROUPS` only). The entries this drift will create are counted first
+  (`lightcone_buffers_too_small()`, with the tasks to which the next binning of the mass maps sends them); if a buffer is
+  too small, the neighbour tree is freed, the buffer enlarged, the particles drifted and a domain decomposition done (the
+  neighbour tree cannot be rebuilt for particles that have left their domain). Buffers are shrunk only at domain
+  decompositions (`lightcone_resize_buffers()`), and never below the size the count of the present step needs (for the
+  mass maps including the entries the next binning imports from other tasks). Drifting all particles at every step changes SPH light-cone runs at the
+  level of round-off (the drift of a particle is split differently) and costs a little time.
+- **Light-cone groups (decision 24, both builds).** `LIGHTCONE_PARTICLES_GROUPS` with gas failed in unmodified GADGET-4:
+  the domain decomposition and FoF treat type 0 as particles with gas data (`SphP`), which the light-cone particles do not
+  have. The templated code now asks `has_hydro_data(n)` (type 0 for the simulation particles, never for light-cone
+  particles); FoF's start radius is zero for them. `Lp.TotNumGas`, which decides the linking length
+  (`fof_get_comoving_linking_length()`), was never set; it is set to `Sp.TotNumGas` before the group finding. The
+  neighbour tree (with `VORONOI` also the mesh and the connectivity)
+  is freed around the group finding on the light-cone particles, whose storage is resized, and built again after it. The
+  list `numlist` of the light-cone ID assignment had `Lp.NumPart` instead of `NTask` entries (out of bounds with fewer
+  entries than tasks).
+
+26.4 Gate: `lightcone_3d`
+-------------------------
+
+The Zel'dovich pancake of `zeldovich_3d` (EdS, 64 Mpc/h, 32^3 gas elements, z = 50 to 0) with a particle light-cone (an
+octant from a = 0.95, the full sky from a = 0.966) and full-sky mass maps (Nside 16, shells of 25 Mpc/h to z = 0.031),
+snapshots at the last eight top-level steps; run with the mesh and, as the control, with SPH (AREPO has no light-cones;
+4 ranks). `check.py` (decision 28):
+
+| criterion | mesh | SPH | limit |
+|-----------|------|-----|-------|
+| C1 largest abs(abs(x) - R(a)) of 0.81 million entries | 1.3e-2 Mpc/h | 5.0e-3 Mpc/h | 0.05 |
+| C2 images recorded twice | 0 | 0 | 0 |
+| C3 missing / extra images in the four snapshot intervals of the full-sky cone | 0 / 0 | 0 / 0 | 0 |
+| C4 largest deviation from the interpolation between snapshots | 6.9e-5 Mpc/h | 1.4e-5 Mpc/h | 1e-4 |
+| C5 largest relative difference of a mass-map shell and its entries | 2.2e-16 | 1.7e-15 | 1e-5 |
+
+Negative control: the mesh run with the crossing computed with the fluid velocity instead of the vertex velocity (a
+temporary build) fails C4 with 8.3e-2 Mpc/h, and C2 and C3 (cells recorded twice or not at all).
+
+The light-cone buffers start at 10 per cent of the particle storage and are enlarged several times during the run. The
+setup needed corrections before its first complete run: GADGET-4 refuses output lists spaced more finely than
+`MaxSizeTimestep`, while its top-level step is the largest power-of-two subdivision below it, so `MaxSizeTimestep` is set
+1e-6 above the step and the listed times slightly wider apart (they are moved back onto the grid). The checker was
+corrected after the first runs (decision 28): replicas labelled with floor(x / L) gave two images of a particle that wraps
+at a face during its crossing step the same label; the outermost mass-map shell begins at a = 0.9669, before the first
+full-sky cone (from 0.97); and GADGET-4's comoving distance, interpolated in a table of 1000 points in ln a, is up to
+1.7e-3 Mpc/h smaller than the analytic one, which put up to 28 entries per interval into the neighbouring interval in both
+runs. The first run also found the bug of section 26.3 (entries created by `make_list_of_active_particles()` before the
+count).
+
+Light-cone groups with gas (`LIGHTCONE_PARTICLES_GROUPS`, decision 24) were run as a smoke test in both builds (the same
+box from the first snapshot, FoF on the gas): seven light-cone group catalogues, the light-cone buffers enlarged twice.
+(GADGET-4's linking length assumes dark matter as the primary type: with gas as the primary type and `OmegaBaryon` equal
+to `Omega0` it is infinite, so the smoke test sets `OmegaBaryon` to 0.)
+
+26.5 Merger trees
+-----------------
+
+No change for cells (decision 25: a cell created by refinement inherits `PrevSubhaloNr`, `PrevSizeOfSubhalo` and
+`PrevRankInSubhalo` of its parent; refinement is the only process that creates IDs, from `All.MaxID`). New: the refinement
+stops if new IDs would exceed `ID_MAX` (the bit above marks formerly most-bound particles). Decision 26: the
+post-processing of the descendants (`mergertree/postproc_descendants.cc`) left `PrevSubhaloNr` and `PrevSubhaloLen`
+uninitialised for particles without a match in the previous output; they are set to "none".
+
+26.6 Gate: `mergertree_box_3d`
+------------------------------
+
+The box of section 26.2 to a = 0.5 with 16 outputs, FoF, SUBFIND and `MERGERTREE`, run with the mesh (with refinement and
+derefinement), with SPH and with dark matter only on the same initial conditions (4 ranks), the trees built afterwards
+(restart flag 8). `check.py` (decision 29): A. in each run the trees hold every subhalo of the catalogues once (533, 675
+and 394 subhalos in 77, 86 and 58 trees), no descendant is earlier than its progenitor, every progenitor points to its
+descendant and the main progenitor is among the progenitors: passed. B. The three most massive subhalos at a = 0.5 have
+matching subhalos in the other two runs; along the main branches, at every output with at least 50 dark-matter particles,
+the mesh progenitor shares at least 0.705, 0.777 and 0.788 of its dark matter with the closer control (limit 0.5), and the
+branch lengths agree to one output. For the most massive subhalo the SPH tree follows the other progenitor of a merger of
+two progenitors of 114 and 105 particles between the outputs 6 and 7 (GADGET-4 chooses the main progenitor by the most
+bound particles, not by mass); the mesh and dark-matter-only branches agree at every output. C. Every subhalo of at least
+50 particles at the outputs 0 to 14 has a descendant, in the mesh and in the SPH run.
+
+26.7 Further checks
+-------------------
+
+| check | result |
+|-------|--------|
+| catalogue on the fly (8 ranks) against the group finding on the same snapshot (`RST_FOF`, 4 ranks), last output of `cosmo_box_adiabatic_3d` | all 55 groups and 56 subhalos matched one to one; lengths per type and most-bound IDs identical; all properties equal to 1.4e-12 (groups of equal length are listed in another order) |
+| restart across a FoF output (box of 26.2 to a = 0.4, stopped right after the first output, resumed; 8 ranks) | all snapshots and catalogues bitwise identical to the uninterrupted run (after the fix of `MinEgySpec` at restarts, section 12) |
+| the same run without `FOF`/`SUBFIND` | snapshot at the first output bitwise identical; afterwards the runs differ by amplified round-off (dark-matter particles at a = 0.333: median 7e-4 kpc/h, rms 0.6 kpc/h; AREPO against AREPO on 6 and 8 ranks at the same time: 0.027 and 22 kpc/h). The mesh, the neighbour tree and the time bins are built anew after the group finding, the mesh without the connectivity list. AREPO's runs with and without FoF differ as well: `fof_fof()` makes an extra domain decomposition before the group finding |
+| light-cone groups with gas (`LIGHTCONE_PARTICLES_GROUPS`), SPH and mesh | run to the end; seven light-cone group catalogues each (section 26.4) |
+| SPH regression (`G2-gassphere`, 4 ranks) | bitwise identical to the baseline |
+
+26.8 Points for the next milestones
+-----------------------------------
+
+- With `LIGHTCONE`, all particles are drifted at every synchronization point (in SPH builds too); the cost is to be
+  measured in M12.
+- The light-cone linking length of GADGET-4 is computed from the mean mass of the light-cone particles of the primary
+  type; with cells as the primary type it varies slightly (cell masses differ), and with gas as the primary type in a run
+  with `OmegaBaryon` equal to `Omega0` it is infinite (GADGET-4's formula assumes dark matter).
+- Converting or rearranging snapshots (`RST_CONVERTSNAP`, `RST_SNPREARRANGE`) writes the derived cell fields (volume,
+  gradients, ...) as zeros, as GADGET-4 does for its derived SPH fields; only `RST_FOF` reads them back.

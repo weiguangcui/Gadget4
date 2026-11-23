@@ -76,7 +76,7 @@ void domain<partset>::domain_countToGo(int *toGoDM, int *toGoSph)
     {
       int no = n_to_no(n);
 
-      if(Tp->P[n].getType() == 0)
+      if(Tp->has_hydro_data(n))
         toGoSph[TaskOfLeaf[no]]++;
       else
         toGoDM[TaskOfLeaf[no]]++;
@@ -178,7 +178,7 @@ void domain<partset>::domain_exchange(void)
       int off, num;
       int task = TaskOfLeaf[n_to_no(n)];
 
-      if(Tp->P[n].getType() == 0)
+      if(Tp->has_hydro_data(n))
         {
           num = toGoSph[task]++;
 
@@ -536,7 +536,8 @@ void domain<partset>::particle_exchange_based_on_PS(MPI_Comm Communicator)
 
       for(int i = 0; i < Tp->NumPart; i++)
         {
-          Ptype[i] = Tp->P[i].getType();
+          /* (0 marks particles with gas data; light-cone gas carries none and is moved like collisionless particles) */
+          Ptype[i] = Tp->has_hydro_data(i) ? 0 : std::max<int>(1, Tp->P[i].getType());
           Ptask[i] = Tp->PS[i].TargetTask;
 
           if(Ptype[i] == 0 && i >= Tp->NumGas)

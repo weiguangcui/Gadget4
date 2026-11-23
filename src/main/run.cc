@@ -74,7 +74,11 @@ void sim::run(void)
           All.Time       = All.get_absolutetime_from_integertime(All.Ti_Current);
           All.set_cosmo_factors_for_current_time();
 
+#ifdef LIGHTCONE
+          drift_all_particles_into_lightcone();
+#else
           Sp.drift_all_particles();
+#endif
           create_snapshot_if_desired();
         }
 #endif
@@ -91,14 +95,18 @@ void sim::run(void)
 #ifdef LIGHTCONE_MASSMAPS
       mpi_printf("LIGHTCONE_MASSMAPS:  Mp.NumPart=%d \n", Mp.NumPart);
 #endif
-#if defined(LIGHTCONE_MASSMAPS) || defined(LIGHTCONE_PARTICLES_GROUPS)
-      Sp.drift_all_particles();  // we do this here to be able to avoid large buffer sizes, if needed multiple binning operations are
-                                 // done
-#endif
 #endif
 
       /* mark the timebins that are active on this step */
       Sp.mark_active_timebins();
+
+#ifdef LIGHTCONE
+      /* Light-cone entries are created when particles are drifted. All particles are drifted here, before any other function
+       * (e.g. make_list_of_active_particles()) drifts them, so that the light-cone buffers can be enlarged beforehand. (GADGET-4
+       * drifted all particles at the start of the step with LIGHTCONE_MASSMAPS and LIGHTCONE_PARTICLES_GROUPS only, and enlarged
+       * the buffers during the drift.) */
+      drift_all_particles_into_lightcone();
+#endif
 
       /* create lists with the particles that are synchronized on this step */
       Sp.make_list_of_active_particles();
@@ -132,6 +140,11 @@ void sim::run(void)
 
           NgbTree.treefree();
           Domain.domain_free();
+
+#ifdef LIGHTCONE
+          /* (buffers to be shrunk, see lightcone::lightcone_resize_buffers()) */
+          LightCone.lightcone_resize_buffers();
+#endif
 
           Sp.drift_all_particles();
 
@@ -268,6 +281,50 @@ void sim::run(void)
 
   Logs.write_cpu_log(); /* output final cpu measurements */
 }
+
+#ifdef LIGHTCONE
+/*! \brief drifts all particles to the present time, which creates their light-cone entries
+ *
+ * The entries are counted first. If a light-cone buffer is too small for them, it is enlarged before the drift, while the
+ * neighbour tree, whose fixed memory blocks lie behind the buffers, is freed. The neighbour tree cannot be built again for
+ * particles that have drifted out of their domain, so a domain decomposition is done in this case, as in sim::run() (with
+ * VORONOI, the mesh and the connectivity of the cells are freed for it). GADGET-4 enlarged the buffers during the drift, which
+ * stops the code when a fixed memory block lies behind them. The time bins active at this time must have been marked.
+ */
+void sim::drift_all_particles_into_lightcone(void)
+{
+  if(LightCone.lightcone_buffers_too_small())
+    {
+      mpi_printf("LIGHTCONE: enlarging the buffers (with a domain decomposition)\n");
+
+#if defined(VORONOI) && defined(REFINEMENT)
+      NgbTree.NeedDomainDecomposition = 0;
+#endif
+#ifdef VORONOI
+      if(NgbTree.MeshExists)
+        NgbTree.free_mesh();
+      NgbTree.voronoi_free_connectivity();
+#endif
+      NgbTree.treefree();
+      Domain.domain_free();
+
+      LightCone.lightcone_resize_buffers();
+
+      Sp.drift_all_particles();
+
+#ifdef LIGHTCONE_PARTICLES
+      LightCone.lightcone_clear_boxlist(All.Time);
+#endif
+
+      Domain.domain_decomposition(STANDARD);
+
+      NgbTree.treeallocate(Sp.NumGas, &Sp, &Domain);
+      NgbTree.treebuild(Sp.NumGas, NULL);
+    }
+  else
+    Sp.drift_all_particles();
+}
+#endif
 
 /*! \brief calls extra modules after drift operator
  *
@@ -588,19 +645,43 @@ void sim::create_snapshot_if_desired(void)
           if(Sp.P[i].Ti_Current != All.Ti_Current)
             Terminate("P[i].Ti_Current != All.Ti_Current");
 
+#if defined(VORONOI) && defined(UPDATE_GRADIENTS_FOR_OUTPUT)
+        /* as AREPO's produce_dump(): gradients of the state that is written, computed while the mesh of this synchronization
+         * point exists and before FoF reorders the cells */
+        NgbTree.exchange_primitive_variables();
+        NgbTree.calculate_gradients();
+#endif
+
+#if defined(VORONOI) && defined(FOF)
+        /* as AREPO (fof_fof() in fof/fof.c, savepositions() in io/io.c): the mesh, its connectivity and the neighbour tree are
+         * released before FoF and SUBFIND, which move the cells between the tasks, and are built anew after the output */
+#if defined(REFINEMENT_MERGE_CELLS)
+        for(int i = 0; i < Sp.NumGas; i++)
+          if(Sp.P[i].getMass() == 0 && Sp.P[i].ID.get() == 0)
+            Terminate("a cell dissolved by the derefinement is still present at the FoF output"); /* AREPO: fof.c */
+#endif
+        if(NgbTree.MeshExists)
+          NgbTree.free_mesh();
+        NgbTree.voronoi_free_connectivity();
+#endif
+
 #if defined(STARFORMATION) && defined(FOF)
         // do an extra domain decomposition here to make sure that there are no new stars among the block of gas particles
         NgbTree.treefree();
         Domain.domain_free();
         Domain.domain_decomposition(STANDARD);
+#ifndef VORONOI /* (with VORONOI the tree is built again after the output, see below) */
         NgbTree.treeallocate(Sp.NumGas, &Sp, &Domain);
         NgbTree.treebuild(Sp.NumGas, NULL);
 #endif
+#endif
 
-#if !defined(OUTPUT_NON_SYNCHRONIZED_ALLOWED) && !defined(VORONOI)
-        /* (with VORONOI, the mesh of this synchronization point is allocated behind the tree and the timebin lists, and is
-         * still needed after the output; therefore they are kept, as in AREPO) */
+#if !defined(OUTPUT_NON_SYNCHRONIZED_ALLOWED) && (!defined(VORONOI) || defined(FOF))
+        /* (with VORONOI and without FOF, the mesh of this synchronization point is allocated behind the tree and the timebin
+         * lists, and is still needed after the output; therefore they are kept, as in AREPO) */
+#if !(defined(VORONOI) && defined(STARFORMATION)) /* (freed above in that case) */
         NgbTree.treefree();
+#endif
         Sp.TimeBinsGravity.timebins_free();
         Sp.TimeBinsHydro.timebins_free();
 #endif
@@ -649,12 +730,6 @@ void sim::create_snapshot_if_desired(void)
 #endif
 #endif
 
-#if defined(VORONOI) && defined(UPDATE_GRADIENTS_FOR_OUTPUT)
-        /* as AREPO's produce_dump(): gradients of the state that is written (the mesh of this synchronization point exists) */
-        NgbTree.exchange_primitive_variables();
-        NgbTree.calculate_gradients();
-#endif
-
         if(All.DumpFlag_nextoutput)
           {
             snap_io Snap(&Sp, Communicator, All.SnapFormat);             /* get an I/O object */
@@ -692,7 +767,7 @@ void sim::create_snapshot_if_desired(void)
         All.SnapshotFileCount++;
         All.Ti_nextoutput = find_next_outputtime(All.Ti_Current + 1);
 
-#if !defined(OUTPUT_NON_SYNCHRONIZED_ALLOWED) && !defined(VORONOI)
+#if !defined(OUTPUT_NON_SYNCHRONIZED_ALLOWED) && (!defined(VORONOI) || defined(FOF))
         Sp.TimeBinsHydro.timebins_allocate();
         Sp.TimeBinsGravity.timebins_allocate();
 
@@ -704,6 +779,16 @@ void sim::create_snapshot_if_desired(void)
 
         NgbTree.treeallocate(Sp.NumGas, &Sp, &Domain);
         NgbTree.treebuild(Sp.NumGas, NULL);
+#endif
+
+#if defined(VORONOI) && defined(FOF)
+        /* the mesh of this synchronization point is needed again for the first half-step of the next timestep */
+#ifdef VORONOI_STATIC_MESH
+        NgbTree.create_static_mesh();
+#else
+        NgbTree.create_mesh();
+        NgbTree.mesh_setup_exchange();
+#endif
 #endif
       }
 
@@ -718,7 +803,7 @@ void sim::create_snapshot_if_desired(void)
 
           /* assign unique IDs to Lp particles */
 
-          int *numlist = (int *)Mem.mymalloc("numlist", Lp.NumPart * sizeof(int));
+          int *numlist = (int *)Mem.mymalloc("numlist", NTask * sizeof(int)); /* (one entry per task) */
 
           MPI_Allgather(&Lp.NumPart, 1, MPI_INT, numlist, 1, MPI_INT, Communicator);
 
@@ -730,6 +815,16 @@ void sim::create_snapshot_if_desired(void)
             Lp.P[i].ID.set(newID++);
 
           Mem.myfree(numlist);
+
+          /* the domain decomposition and the group finding of the light-cone particles resize their storage, which is not possible
+           * while a fixed memory block of the neighbour tree lies behind it: the tree (with VORONOI also the mesh and its
+           * connectivity) is freed here and built again after the group finding */
+#ifdef VORONOI
+          if(NgbTree.MeshExists)
+            NgbTree.free_mesh();
+          NgbTree.voronoi_free_connectivity();
+#endif
+          NgbTree.treefree();
 
           domain<lcparticles> LcDomain(Communicator, &Lp);
 
@@ -745,6 +840,10 @@ void sim::create_snapshot_if_desired(void)
               Lp.PS[i].OriginTask  = ThisTask;
               Lp.PS[i].OriginIndex = i;
             }
+
+          /* the linking length depends on whether the simulation has gas (fof_get_comoving_linking_length()); Lp.TotNumGas was
+           * never set (light-cone particles carry no gas data, has_hydro_data()) */
+          Lp.TotNumGas = Sp.TotNumGas;
 
           fof<lcparticles> FoF{Communicator, &Lp, &LcDomain};
 
@@ -807,6 +906,18 @@ void sim::create_snapshot_if_desired(void)
 
           TIMER_STOP(CPU_FOF);
 
+          /* (see above) */
+          NgbTree.treeallocate(Sp.NumGas, &Sp, &Domain);
+          NgbTree.treebuild(Sp.NumGas, NULL);
+#ifdef VORONOI
+#ifdef VORONOI_STATIC_MESH
+          NgbTree.create_static_mesh();
+#else
+          NgbTree.create_mesh();
+          NgbTree.mesh_setup_exchange();
+#endif
+#endif
+
           int ncount[2] = {0, 0};
           long long nsum[2];
           for(int n = 0; n < Lp.NumPart; n++)
@@ -830,8 +941,10 @@ void sim::create_snapshot_if_desired(void)
       Lp.NumPart = 0;
 #endif
 
+      /* (shrunk at the next domain decomposition, see lightcone::lightcone_resize_buffers(): here a fixed memory block, e.g. of the
+       * neighbour tree, may lie behind the buffer) */
       if(Lp.MaxPart > LIGHTCONE_ALLOC_FAC * Sp.MaxPart + 1 && Lp.NumPart < LIGHTCONE_ALLOC_FAC * Sp.MaxPart)
-        Lp.reallocate_memory_maxpart(LIGHTCONE_ALLOC_FAC * Sp.MaxPart);
+        LightCone.TargetMaxPartLp = LIGHTCONE_ALLOC_FAC * Sp.MaxPart;
     }
 #endif
 }

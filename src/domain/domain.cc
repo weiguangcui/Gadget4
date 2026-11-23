@@ -245,7 +245,7 @@ void domain<simparticles>::domain_find_total_cost(void)
                 MaxGravCostPerListedTimeBin[n] = Tp->P[i].GravCost;
             }
 
-          if(Tp->P[i].getType() == 0)
+          if(Tp->has_hydro_data(i))
             {
               if(bin >= Tp->P[i].getTimeBinHydro())
                 HydroCostPerListedTimeBin[n] += 1.0;
@@ -456,7 +456,7 @@ void domain<simparticles>::domain_report_balance(void)
 #endif
 
   for(int i = 0; i < Tp->NumPart; i++)
-    if(Tp->P[i].getType() == 0)
+    if(Tp->has_hydro_data(i))
       loc_HydroCost[Tp->P[i].getTimeBinHydro()] += 1.0;
 
   /* now determine the cumulative cost for the hydrodynamics */

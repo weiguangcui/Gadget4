@@ -598,6 +598,10 @@ void mergertree::mergertree_match_ids_of_current_snap(void)
       AsP[i].OriginTask  = ThisTask;
       AsP[i].OriginIndex = i;
       AsP[i].ID          = Sp->P[i].ID.get();
+      /* particles without a match in the previous output (e.g. new IDs) have no previous subhalo; these fields were left
+       * uninitialised before */
+      AsP[i].PrevSubhaloNr  = HALONR_MAX;
+      AsP[i].PrevSubhaloLen = 0;
     }
 
   mycxxsort_parallel(AsP, AsP + Sp->NumPart, compare_AssignP_ID, Communicator);

@@ -194,9 +194,8 @@ void voronoi::move_collisionless_particle(int new_i, int old_i)
 
   P[new_i] = P[old_i];
 
-#ifdef SUBFIND
-  Tp->PS[new_i] = Tp->PS[old_i];
-#endif
+  /* (AREPO also copies the SUBFIND data here, from an array that is freed after the group finding: in GADGET-4 these data exist
+   * only while the group finder runs, never during the refinement) */
 
   if(P[old_i].getMass() == 0 && P[old_i].ID.get() == 0)
     return;

@@ -100,49 +100,52 @@ void snap_io::init_basic(simparticles *Sp_ptr)
 
 #ifdef VORONOI
   /* output fields of the cells, with the names and units of AREPO (io/io_fields.c). They are not read from initial
-   * conditions or snapshots: the mesh solver computes them at start-up. Fields of AREPO's type MySingle are declared as
+   * conditions or snapshots: the mesh solver computes them at start-up. The exception is the group finding on a snapshot
+   * (RST_FOF), which writes the snapshot again and must keep them. Fields of AREPO's type MySingle are declared as
    * MEM_MY_FLOAT, which is the same type because VORONOI requires DOUBLEPRECISION=1. */
+  const enum read_flags READ_CELLFIELD = (All.RestartFlag == RST_FOF) ? READ_IF_PRESENT : SKIP_ON_READ;
+  (void)READ_CELLFIELD; /* (unused if no cell field is written) */
 #ifdef OUTPUT_CSND
-  init_field("CSND", "SoundSpeed", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].Csnd, NULL, GAS_ONLY, 1, 0.,
+  init_field("CSND", "SoundSpeed", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 1, A_SPHP, &Sp->SphP[0].Csnd, NULL, GAS_ONLY, 1, 0.,
              0., 0., 0., 1., All.UnitVelocity_in_cm_per_s);
 #endif
 
 #ifdef OUTPUT_PRESSURE_GRADIENT
-  init_field("GRAP", "PressureGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].Grad.dpress[0], NULL,
+  init_field("GRAP", "PressureGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 3, A_SPHP, &Sp->SphP[0].Grad.dpress[0], NULL,
              GAS_ONLY, 1, -4.0, 3.0, -4.0, 1.0, 2.0,
              All.UnitDensity_in_cgs * All.UnitVelocity_in_cm_per_s * All.UnitVelocity_in_cm_per_s / All.UnitLength_in_cm);
 #endif
 
 #ifdef OUTPUT_DENSITY_GRADIENT
-  init_field("GRAR", "DensityGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].Grad.drho[0], NULL,
+  init_field("GRAR", "DensityGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 3, A_SPHP, &Sp->SphP[0].Grad.drho[0], NULL,
              GAS_ONLY, 1, -4., 3., -4., 1., 0., All.UnitDensity_in_cgs / All.UnitLength_in_cm);
 #endif
 
 #ifdef OUTPUT_VOLUME
-  init_field("VOL ", "Volume", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].Volume, NULL, GAS_ONLY, 1, 3.,
+  init_field("VOL ", "Volume", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 1, A_SPHP, &Sp->SphP[0].Volume, NULL, GAS_ONLY, 1, 3.,
              -3., 3., 0., 0., All.UnitLength_in_cm * All.UnitLength_in_cm * All.UnitLength_in_cm);
 #endif
 
 #ifdef OUTPUT_VERTEX_VELOCITY
-  init_field("VEVE", "VertexVelocity", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].VelVertex[0], NULL,
+  init_field("VEVE", "VertexVelocity", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 3, A_SPHP, &Sp->SphP[0].VelVertex[0], NULL,
              GAS_ONLY, 1, 1., 0., 0., 0., 1., All.UnitVelocity_in_cm_per_s);
 #endif
 
 #ifdef OUTPUT_CENTER_OF_MASS
-  init_field("CMCE", "CenterOfMass", MEM_MY_DOUBLE, FILE_MY_IO_FLOAT, SKIP_ON_READ, 3, A_SPHP, &Sp->SphP[0].Center[0], NULL,
+  init_field("CMCE", "CenterOfMass", MEM_MY_DOUBLE, FILE_MY_IO_FLOAT, READ_CELLFIELD, 3, A_SPHP, &Sp->SphP[0].Center[0], NULL,
              GAS_ONLY, 1, 1., -1., 1., 0., 0., All.UnitLength_in_cm);
 #endif
 
 #ifdef OUTPUT_SURFACE_AREA
-  init_field("AREA", "SurfaceArea", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].SurfaceArea, NULL, GAS_ONLY,
-             1, 2., -2., 2., 0., 0., All.UnitLength_in_cm * All.UnitLength_in_cm);
+  init_field("AREA", "SurfaceArea", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 1, A_SPHP, &Sp->SphP[0].SurfaceArea, NULL,
+             GAS_ONLY, 1, 2., -2., 2., 0., 0., All.UnitLength_in_cm * All.UnitLength_in_cm);
 
-  init_field("NFAC", "NumFacesCell", MEM_INT, FILE_INT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].CountFaces, NULL, GAS_ONLY, 0, 0., 0.,
+  init_field("NFAC", "NumFacesCell", MEM_INT, FILE_INT, READ_CELLFIELD, 1, A_SPHP, &Sp->SphP[0].CountFaces, NULL, GAS_ONLY, 0, 0., 0.,
              0., 0., 0., 0.);
 #endif
 
 #ifdef OUTPUT_MESH_FACE_ANGLE
-  init_field("FACA", "MaxFaceAngle", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_SPHP, &Sp->SphP[0].MaxFaceAngle, NULL,
+  init_field("FACA", "MaxFaceAngle", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 1, A_SPHP, &Sp->SphP[0].MaxFaceAngle, NULL,
              GAS_ONLY, 0, 0., 0., 0., 0., 0., 0.);
 #endif
 
@@ -251,8 +254,8 @@ void snap_io::init_basic(simparticles *Sp_ptr)
 #endif
 
 #ifdef OUTPUT_VELOCITY_GRADIENT
-#ifdef VORONOI /* the gradient estimate of the cells (AREPO: io/io_fields.c) */
-  init_field("GRAV", "VelocityGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 9, A_SPHP, &Sp->SphP[0].Grad.dvel[0][0], 0,
+#ifdef VORONOI /* the gradient estimate of the cells (AREPO: io/io_fields.c); read back only by RST_FOF, see above */
+  init_field("GRAV", "VelocityGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 9, A_SPHP, &Sp->SphP[0].Grad.dvel[0][0], 0,
              GAS_ONLY, 1, 0., 1., -1., 0., 1., All.UnitVelocity_in_cm_per_s / All.UnitLength_in_cm);
 #else
 #ifndef IMPROVED_VELOCITY_GRADIENTS

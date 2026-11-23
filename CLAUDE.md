@@ -63,7 +63,7 @@ examples, `DIR` may be any directory that holds a `Config.sh` (the build goes to
 | `arepo-351aa81/arepo/run/examples/<test>/` | AREPO reference run of each example (snapshots, logs) |
 | `arepo-351aa81/results.json` | pass/fail and timings of the AREPO reference runs |
 | `run_arepo_examples.py` | driver: `create.py` → `make` → run → `check.py` for AREPO; `--check-only` re-checks |
-| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; `shocktube_double_1d`: M3 replacement test; `sedov_3d`: M5 replacement test; `evrard_3d`, `polytrope_3d`: M6; `sedov_refine_3d`: M7; `zeldovich_3d`: M8; `scalar_advection_2d`, `scalar_refine_3d`: M9; `cooling_box_3d`, `sfr_box_3d`: M9, SPH against mesh within GADGET-4, run with their own `run.py`; `evrard_open_3d`: M9, open gravity) |
+| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; `shocktube_double_1d`: M3 replacement test; `sedov_3d`: M5 replacement test; `evrard_3d`, `polytrope_3d`: M6; `sedov_refine_3d`: M7; `zeldovich_3d`: M8; `scalar_advection_2d`, `scalar_refine_3d`: M9; `cooling_box_3d`, `sfr_box_3d`: M9, SPH against mesh within GADGET-4, run with their own `run.py`; `evrard_open_3d`: M9, open gravity; `cosmo_box_adiabatic_3d`: M10, FoF/SUBFIND against AREPO, with AREPO's 6-rank run in `arepo-351aa81/arepo/run/scatter/` as the scatter reference; `lightcone_3d`, `mergertree_box_3d`: M10, mesh against SPH (and dark matter only), run with their own `run.py`) |
 | `gadget4-runs/<test>/` | GADGET-4 runs of the tests (`run_gadget4_examples.py`), with `results.json` |
 | `music-src/` | MUSIC and the zoom ICs made with it by the user (the AI may not compile or run MUSIC) |
 | `gadget4-example-ics/` | IC package of the GADGET-4 examples |
@@ -71,6 +71,7 @@ examples, `DIR` may be any directory that holds a `Config.sh` (the build goes to
 | `gadget4-sph-baseline/G2-gassphere/output_A` | SPH regression baseline (4 MPI ranks) |
 | `local/tex/` | TeX files the checkers' plots need (`type1cm.sty`, `type1ec.sty`, cm-super fonts); the driver sets `TEXMFHOME` etc. |
 | `local/bin/python` | link to `python3`, put first in `PATH` by the driver |
+| `local/healpix-prefix/` | chealpix and cfitsio (Ubuntu packages unpacked with `dpkg -x`) for light-cone builds: `make HEALPIX_DIR=$HOME/mm-reference/local/healpix-prefix ...` |
 
 ## Tests
 

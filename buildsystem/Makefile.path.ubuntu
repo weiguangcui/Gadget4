@@ -17,3 +17,11 @@ HWLOC_LIBS =
 # GMP is only used by the moving-mesh code (VORONOI) in 2D and 3D; the Makefile adds -lgmp
 GMP_INCL   =
 GMP_LIBS   =
+# Light-cones (LIGHTCONE_PARTICLES, LIGHTCONE_MASSMAPS) need libchealpix-dev and libcfitsio-dev (the Makefile adds
+# -lchealpix -lcfitsio). HEALPIX_DIR may point to a private prefix holding both (include/ and lib/, e.g. the two packages
+# unpacked with dpkg -x); the libraries are then found at run time through an rpath (DT_RPATH, which unlike DT_RUNPATH
+# also serves libchealpix's own dependency on libcfitsio).
+ifdef HEALPIX_DIR
+MAPS_INCL  = -I$(HEALPIX_DIR)/include
+MAPS_LIBS  = -L$(HEALPIX_DIR)/lib -Wl,--disable-new-dtags,-rpath,$(HEALPIX_DIR)/lib
+endif

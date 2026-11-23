@@ -345,14 +345,6 @@
 #endif
 
 /* combinations that are not available yet; each check is removed in the milestone that ports the coupling */
-#if defined(LIGHTCONE)
-#error "VORONOI cannot be used together with LIGHTCONE yet"
-#endif
-
-#if defined(FOF)
-#error "VORONOI cannot be used together with FOF and SUBFIND yet"
-#endif
-
 #if defined(ISOTHERM_EQS)
 #error "VORONOI cannot be used together with ISOTHERM_EQS yet"
 #endif
@@ -378,6 +370,17 @@
 /* the 1D mesh requires that all particles in the gas part of the particle array are cells */
 #if defined(ONEDIMS) && defined(STARFORMATION)
 #error "VORONOI: star formation is not available in 1D (ONEDIMS)"
+#endif
+
+/* the 1D ordering of the domain decomposition exists for the simulation particles only, not for light-cone particles */
+#if defined(ONEDIMS) && defined(LIGHTCONE)
+#error "VORONOI: light-cones are not available in 1D (ONEDIMS)"
+#endif
+
+/* as in AREPO, snapshots are written at synchronization points only: the mesh (and with it the state of the cells) exists
+ * only there */
+#if defined(OUTPUT_NON_SYNCHRONIZED_ALLOWED)
+#error "VORONOI cannot be used together with OUTPUT_NON_SYNCHRONIZED_ALLOWED"
 #endif
 
 /* GRAVITY_TALLBOX makes the integer distance function non-periodic in one dimension, also for the mesh code */

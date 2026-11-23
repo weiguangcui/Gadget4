@@ -303,6 +303,7 @@ class voronoi : public sph
   /* start-up; these functions have no direct counterpart in AREPO, where their content is part of begrun() and init() */
   void mesh_init(void);
   void mesh_prepare(void);
+  void set_minimum_specific_energy(void);
 #ifdef STARFORMATION
   void remove_cells_converted_into_stars(void);
 #endif
