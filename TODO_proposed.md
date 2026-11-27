@@ -259,10 +259,11 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - The merger example's `create.py` runs AREPO itself with `ADDBACKGROUNDGRID` to turn SPH ICs into mesh ICs.
     Use those AREPO-made ICs for both codes unless `ADDBACKGROUNDGRID` is ported.
 - [x] **M10 Analysis compatibility.** FoF/SUBFIND, lightcones and merger trees work on mesh runs.
-- [ ] **M11 Optional features** (per D2). MHD gates: `alfven_wave_1d`, `mhd_shocktube_1d`, `current_sheet_2d`.
-  Scope decided by the user on 2026-11-21: `REFINEMENT_HIGH_RES_GAS` (needed by `cosmo_zoom_adiabatic_3d`), MHD,
-  `ONEDIMS_SPHERICAL` (`polytrope_1d_spherical`) and `OPTIMIZE_MEMORY_USAGE`. (`mhd_shocktube_1d` needs reflective
-  boundaries, which are not ported.)
+- [x] **M11 Optional features** (per D2). Scope decided by the user on 2026-11-21 (decision 22) and 2026-11-24
+  (decision 31: MHD as its own milestone, M11b): `REFINEMENT_HIGH_RES_GAS` (needed by `cosmo_zoom_adiabatic_3d`),
+  `ONEDIMS_SPHERICAL` (`polytrope_1d_spherical`) and `OPTIMIZE_MEMORY_USAGE`.
+- [ ] **M11b MHD** (decision 31). Gates: AREPO's `alfven_wave_1d` and `current_sheet_2d`, compared with AREPO.
+  (`mhd_shocktube_1d` needs reflective boundaries, which are not ported.)
 - [ ] **M12 Performance.**
   - Compare wall-clock time and memory per cell with AREPO on the same problem.
   - Measure strong scaling.
@@ -782,3 +783,22 @@ Progress on 2026-11-22:
   `scalar_refine_3d`, `zeldovich_3d`, `evrard_3d` with the current checkers: all pass (the failing entries in
   `gadget4-runs/results.json` were stale, from before the checker decisions); SPH regression bitwise identical.
 - M10 done. Next: M11 (`REFINEMENT_HIGH_RES_GAS`, MHD, `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE`).
+
+### 2026-11-24 to 2026-11-27: M11 Optional features (done)
+
+- Decision 31 (2026-11-24): MHD as milestone M11b; M11 = `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE`,
+  `REFINEMENT_HIGH_RES_GAS`.
+- `ONEDIMS_SPHERICAL` ported (design section 27.1). Gate `polytrope_1d_spherical`: AREPO's checker passed with AREPO's L1
+  values; GADGET-4 and AREPO agree to 1.5e-13. The first run failed the checker: the reflection of the inner mirror point
+  (`face_boundary_check()`) was missing; found by comparing both codes step by step.
+- `OPTIMIZE_MEMORY_USAGE` ported (27.2): bitwise identical with and without it (`sedov_3d`, `sedov_refine_3d`, `wave_1d`;
+  AREPO too on `sedov_3d`); points 96 -> 48 bytes. Refused in 2D, as in AREPO.
+- `REFINEMENT_HIGH_RES_GAS` ported (27.3). New gate `sedov_highres_3d` (criteria fixed before the first run): passed in
+  both codes; negative control (without the option) splits all heavy cells. `sedov_refine_3d` with the option is bitwise
+  identical to the run without it.
+- Review of the M11 changes (one agent): fixed `HighResGasMass` written as zero by `RST_FOF`, the shift of
+  `AllowRefinement` with `GENERATE_GAS_IN_ICS` (as AREPO, but downwards), the tree's self-interaction term in the
+  potential of the spherical monopole; `ONEDIMS_SPHERICAL` refuses `ALLOW_DIRECT_SUMMATION` and `FORCETEST`.
+- Regression with the current checkers: `scalar_advection_2d`, `scalar_refine_3d`, `gresho_2d`, `sedov_3d`, `zeldovich_3d`,
+  `evrard_3d`, `polytrope_3d`, `wave_1d`, `shocktube_double_1d` pass; SPH regression bitwise identical.
+- M11 done. Next: M11b (MHD), then M12 (performance).

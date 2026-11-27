@@ -70,3 +70,8 @@ make -j 8 DIR=examples/evrard_open_3d
 make -j 8 DIR=examples/cosmo_box_adiabatic_3d
 make -j 8 DIR=examples/lightcone_3d
 make -j 8 DIR=examples/mergertree_box_3d
+
+# M11: spherically symmetric 1D mesh (AREPO's polytrope example), and refinement restricted to high-resolution gas;
+# see the README.md in each directory. OPTIMIZE_MEMORY_USAGE is tested on sedov_3d and sedov_refine_3d (Config-add).
+make -j 8 DIR=examples/polytrope_1d_spherical
+make -j 8 DIR=examples/sedov_highres_3d

@@ -243,7 +243,8 @@ void sim::begrun1(const char *parameterFile)
 
 #if((!defined(PMGRID) || (defined(PMGRID) && defined(TREEPM_NOTIMESPLIT))) && defined(SELFGRAVITY) && defined(PERIODIC)) || \
     defined(FORCETEST)
-#ifndef GRAVITY_NOT_PERIODIC /* open gravity in the periodic box of the cells needs no Ewald correction */
+#if !defined(GRAVITY_NOT_PERIODIC) && !defined(ONEDIMS_SPHERICAL) /* open gravity in the periodic box of the cells, and the
+                                                                      monopole of the spherical 1D mesh, need no Ewald correction */
   Ewald.ewald_init();
 #endif
 #endif

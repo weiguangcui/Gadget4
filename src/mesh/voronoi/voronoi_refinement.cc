@@ -38,7 +38,8 @@
  * - The position of the new mesh-generating point is set in GADGET-4's integer coordinates.
  * - New IDs are taken from All.MaxID, as in GADGET-4's star formation.
  * - The branch of AREPO's USE_SFR option is that of GADGET-4's STARFORMATION.
- * - Left out: the branches of AREPO's MHD, REFINEMENT_HIGH_RES_GAS, VERBOSE and OPTIMIZE_MEMORY_USAGE options.
+ * - Left out: the branches of AREPO's MHD and VERBOSE options (those of OPTIMIZE_MEMORY_USAGE and REFINEMENT_HIGH_RES_GAS
+ *   are ported, M11).
  *
  * \par Major modifications and contributions:
  *
@@ -337,7 +338,9 @@ int voronoi::do_refinements(void)
                   if(r < 2 * fac)
                     Terminate("We are trying to split a heavily distorted cell... We better stop. Check your refinement criterion.");
 
+#ifndef OPTIMIZE_MEMORY_USAGE
                   set_integers_for_point(&DeRefMesh, DeRefMesh.Ndp);
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE */
                   tlast = insert_point(&DeRefMesh, DeRefMesh.Ndp, tlast);
 
                   DeRefMesh.Ndp++;
@@ -347,7 +350,9 @@ int voronoi::do_refinements(void)
               /* now add also the point jj itself (the one that is to be split */
 
               DeRefMesh.DP[DeRefMesh.Ndp] = Mesh.DP[jj];
+#ifndef OPTIMIZE_MEMORY_USAGE
               set_integers_for_point(&DeRefMesh, DeRefMesh.Ndp);
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE */
               tlast = insert_point(&DeRefMesh, DeRefMesh.Ndp, tlast);
               DeRefMesh.Ndp++;
 
@@ -357,7 +362,9 @@ int voronoi::do_refinements(void)
               DeRefMesh.DP[DeRefMesh.Ndp].y  = Mesh.DP[jj].y + (pos_j[1] - pos_i[1]);
               DeRefMesh.DP[DeRefMesh.Ndp].z  = Mesh.DP[jj].z + (pos_j[2] - pos_i[2]);
               DeRefMesh.DP[DeRefMesh.Ndp].ID = P[j].ID.get();
+#ifndef OPTIMIZE_MEMORY_USAGE
               set_integers_for_point(&DeRefMesh, DeRefMesh.Ndp);
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE */
               tlast = insert_point(&DeRefMesh, DeRefMesh.Ndp, tlast);
               DeRefMesh.Ndp++;
 
@@ -413,6 +420,12 @@ int voronoi::do_refinements(void)
                   *(MyFloat *)(((char *)(&SphP[j])) + scalar_elements[s].offset_mass) *= facj;
                 }
 #endif /* #ifdef MAXSCALARS */
+
+#ifdef REFINEMENT_HIGH_RES_GAS
+              /* the change in the SphP[].HighResMass is treated as part of the Scalars loop above */
+              SphP[i].AllowRefinement += 2; /* increment the refinement "generation" of both cells */
+              SphP[j].AllowRefinement += 2;
+#endif /* #ifdef REFINEMENT_HIGH_RES_GAS */
 
               /* add the new particle into the neighbour tree */
               int no      = Nextnode[i];

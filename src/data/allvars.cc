@@ -179,6 +179,11 @@ void global_data_all_processes::register_parameters(void)
   add_param("MinVolume", &MinVolume, PARAM_DOUBLE, PARAM_FIXED);
   add_param("MaxVolume", &MaxVolume, PARAM_DOUBLE, PARAM_FIXED);
 #endif
+
+#ifdef ONEDIMS_SPHERICAL
+  add_param("CoreRadius", &CoreRadius, PARAM_DOUBLE, PARAM_FIXED);
+  add_param("CoreMass", &CoreMass, PARAM_DOUBLE, PARAM_FIXED);
+#endif
 #endif /* #ifdef VORONOI */
 
 #ifdef SUBFIND

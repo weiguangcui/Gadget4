@@ -28,9 +28,9 @@
  *              prototypes of this header become members of class voronoi (mesh/mesh.h); they are added
  *              there together with the code that uses them.
  *
- *              Left out for now: the struct members of AREPO's options OPTIMIZE_MEMORY_USAGE,
- *              DOUBLE_STENCIL and TETRA_INDEX_IN_FACE (not offered yet), and intersection_list
- *              (only used by voronoi_utils.c, which is not ported).
+ *              Left out for now: the struct members of AREPO's options DOUBLE_STENCIL and
+ *              TETRA_INDEX_IN_FACE (not offered yet), and intersection_list (only used by voronoi_utils.c,
+ *              which is not ported). Those of OPTIMIZE_MEMORY_USAGE are ported (M11).
  *
  * \par Major modifications and contributions:
  *
@@ -131,8 +131,10 @@ typedef struct
   int originalindex, timebin;
   unsigned int image_flags;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   double xx, yy, zz;
   IntegerMapType ix, iy, iz;
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE */
 } point;
 
 typedef struct tetra_data
@@ -147,7 +149,11 @@ typedef struct tetra_data
 
 typedef struct tetra_center_data
 {
+#ifndef OPTIMIZE_MEMORY_USAGE
   double cx, cy, cz; /*!< describes circumcircle center */
+#else                /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  MyFloat cx, cy, cz;
+#endif               /*#ifndef OPTIMIZE_MEMORY_USAGE */
 } tetra_center;
 
 typedef struct tri_data

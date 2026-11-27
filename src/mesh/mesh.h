@@ -30,8 +30,8 @@
  *
  *              The scalar tables (SCALAR_TYPE_*, scalar_elements) are in data/cell_data.h. Left out: the flags of
  *              the reflective and outflow boundaries (not ported), and
- *              the struct members of AREPO's MHD, GODUNOV_STATS, ONEDIMS_SPHERICAL, OPTIMIZE_MEMORY_USAGE,
- *              VORONOI_BACKUP_RESTORE_FACE_AREAS and TETRA_INDEX_IN_FACE options.
+ *              the struct members of AREPO's MHD, GODUNOV_STATS, VORONOI_BACKUP_RESTORE_FACE_AREAS and
+ *              TETRA_INDEX_IN_FACE options. Those of ONEDIMS_SPHERICAL and OPTIMIZE_MEMORY_USAGE are ported (M11).
  *
  * \par Major modifications and contributions:
  *
@@ -126,8 +126,13 @@ typedef struct face_data
   int t, nr; /* delaunay tetra and edge number that generated this face */
 #endif       /* #ifdef REFINEMENT_MERGE_CELLS */
 
+#ifdef OPTIMIZE_MEMORY_USAGE
+  MyFloat area;
+  MyFloat cx, cy, cz; /* center-of-mass of face */
+#else                 /* #ifdef OPTIMIZE_MEMORY_USAGE */
   double area;
   double cx, cy, cz; /* center-of-mass of face */
+#endif                /* #ifdef OPTIMIZE_MEMORY_USAGE #else */
 } face;
 
 /*! left or right state of a face */
@@ -156,6 +161,10 @@ struct state
   double scalars[MAXSCALARS];
 #endif /* #ifdef MAXSCALARS */
   MyIDType ID;
+
+#ifdef ONEDIMS_SPHERICAL
+  double radius;
+#endif /* #ifdef ONEDIMS_SPHERICAL */
 
   double dtExtrapolation;
 };
@@ -336,8 +345,21 @@ class voronoi : public sph
   int count_undecided_tetras(tessellation *T);
 #ifdef ONEDIMS
   int voronoi_ghost_search_alternative(tessellation *T);
+#ifdef ONEDIMS_SPHERICAL
+  /* mesh/voronoi/voronoi_1d_spherical.c, gravity/grav_external.c, mesh/set_vertex_velocities.c, hydro/finite_volume_solver.c */
+  void gravity_monopole_1d_spherical(void);
+  void validate_vertex_velocities_1d(void);
+  void apply_spherical_source_terms(void);
+  void face_boundary_check_vertex(tessellation *T, int p, MyFloat *velx, MyFloat *vely, MyFloat *velz);
+  void face_boundary_check(point *p, double *velx, double *vely, double *velz);
+#endif
 #else
+#ifdef OPTIMIZE_MEMORY_USAGE
+  /* (AREPO: inline function in mesh/voronoi/voronoi.h) the mapped coordinates of a point, computed when needed */
+  void get_integers_for_point(point *p, IntegerMapType ixyz[], double xyz[]);
+#else  /* #ifdef OPTIMIZE_MEMORY_USAGE */
   void set_integers_for_pointer(point *p);
+#endif /* #ifdef OPTIMIZE_MEMORY_USAGE #else */
   void update_circumcircle(tessellation *T, int tt);
   void process_edge_faces_and_volumes(tessellation *T, int tt, int nr);
   int derefine_refine_get_triangles(tessellation *T, int tt, int nr, point *dtip, triangle *trilist, int ntri, int max_n_tri);

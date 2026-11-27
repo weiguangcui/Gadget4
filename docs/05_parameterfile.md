@@ -1308,6 +1308,22 @@ criteria.
 
 -------
 
+**CoreRadius**  0.1
+
+Only present with `ONEDIMS_SPHERICAL`. The radius of the inner
+boundary of the spherically symmetric 1D mesh: the first cell begins
+at the mirror point of its mesh-generating point at this radius, and
+the mesh-generating point of the first cell is not moved inside it.
+
+-------
+
+**CoreMass**  0.0
+
+Only present with `ONEDIMS_SPHERICAL`. The mass inside `CoreRadius`,
+added to the enclosed mass of the monopole self-gravity.
+
+-------
+
 
 Special features                                      {#special}
 ================

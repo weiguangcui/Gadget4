@@ -210,6 +210,10 @@ void sim::gravity(int timebin)
 
 #endif
 
+#if defined(VORONOI) && defined(ONEDIMS_SPHERICAL)
+  /* as AREPO (gravity/accel.c): the spherically symmetric monopole of the cells takes the place of the tree */
+  NgbTree.gravity_monopole_1d_spherical();
+#else
 #ifdef ALLOW_DIRECT_SUMMATION
   if(Sp.TimeBinsGravity.GlobalNActiveParticles < DIRECT_SUMMATION_THRESHOLD)
     {
@@ -234,6 +238,7 @@ void sim::gravity(int timebin)
 
       GravTree.treefree();
     }
+#endif /* #if defined(VORONOI) && defined(ONEDIMS_SPHERICAL) #else */
 
   /* now multplify with G and add things for comoving integration */
   gravity_comoving_factors(timebin);
@@ -332,10 +337,12 @@ void sim::gravity_comoving_factors(int timebin)
 #if defined(EVALPOTENTIAL)
 #ifndef FMM
         /* remove self-interaction */
+#if !(defined(VORONOI) && defined(ONEDIMS_SPHERICAL)) /* (the monopole of the spherical 1D mesh has none, as in AREPO) */
 #if NSOFTCLASSES > 1
       P[target].Potential += P[target].getMass() / (All.ForceSoftening[P[target].getSofteningClass()] / 2.8);
 #else
       P[target].Potential += P[target].getMass() / (All.ForceSoftening[0] / 2.8);
+#endif
 #endif
 
 #endif

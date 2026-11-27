@@ -92,12 +92,13 @@
  *   happens before any timestep was assigned; AREPO never calls the function in this state.
  * - The states and fluxes of the face (state_face, fluxes, geom) are local variables of
  *   compute_interface_fluxes() instead of global ones.
- * - Left out: the branches of AREPO's MHD, MESHRELAX, GODUNOV_STATS, ONEDIMS_SPHERICAL,
+ * - Left out: the branches of AREPO's MHD, MESHRELAX, GODUNOV_STATS,
  *   ISOTHERM_EQS, RIEMANN_HLLD, VERBOSE and VORONOI_BACKUP_RESTORE_FACE_AREAS options and of the
  *   reflective and inflow/outflow boundaries (REFLECTIVE_X/Y/Z), together with the functions that only
- *   these use (face_boundary_check, face_boundary_check_vertex, solve_advection, face_clear_fluxes,
- *   face_add_fluxes_advection, apply_spherical_source_terms), and
- *   face_add_extrapolation_with_check(), which AREPO does not call.
+ *   these use (solve_advection, face_clear_fluxes, face_add_fluxes_advection), and
+ *   face_add_extrapolation_with_check(), which AREPO does not call. The branches of ONEDIMS_SPHERICAL are ported (M11),
+ *   with apply_spherical_source_terms() and, of face_boundary_check() and face_boundary_check_vertex(), only their
+ *   branches of ONEDIMS_SPHERICAL.
  *
  * \par Major modifications and contributions:
  *
@@ -298,6 +299,12 @@ void voronoi::compute_interface_fluxes(tessellation *T)
           Terminate("found crazy values");
         }
 
+#ifdef ONEDIMS_SPHERICAL
+      /* mirror velocity in case of reflecting boundaries */
+      face_boundary_check(&T->DP[VF[i].p1], &state_L.velx, &state_L.vely, &state_L.velz);
+      face_boundary_check(&T->DP[VF[i].p2], &state_R.velx, &state_R.vely, &state_R.velz);
+#endif /* #ifdef ONEDIMS_SPHERICAL */
+
       /* turn the velocities to get velx perpendicular and vely and velz in the plane of the face */
       face_turn_velocities(&state_L, &geom);
       face_turn_velocities(&state_R, &geom);
@@ -479,6 +486,10 @@ void voronoi::compute_interface_fluxes(tessellation *T)
 
   fvs_evaluate_statistics(&stat);
 
+#ifdef ONEDIMS_SPHERICAL
+  apply_spherical_source_terms();
+#endif /* #ifdef ONEDIMS_SPHERICAL */
+
   TIMER_STOP(CPU_FLUXES);
 }
 
@@ -526,10 +537,12 @@ int voronoi::face_get_state(tessellation *T, int p, int i, struct state *st)
     }
 
     /* correct for periodicity */
+#ifndef ONEDIMS_SPHERICAL /* (AREPO: also not with REFLECTIVE_X, which is not ported) */
   if(st->dx < -boxHalf_X)
     st->dx += boxSize_X;
   if(st->dx > boxHalf_X)
     st->dx -= boxSize_X;
+#endif /* #ifndef ONEDIMS_SPHERICAL */
   if(st->dy < -boxHalf_Y)
     st->dy += boxSize_Y;
   if(st->dy > boxHalf_Y)
@@ -539,6 +552,12 @@ int voronoi::face_get_state(tessellation *T, int p, int i, struct state *st)
   if(st->dz > boxHalf_Z)
     st->dz -= boxSize_Z;
 
+#ifdef ONEDIMS_SPHERICAL
+  if(DP[p].task == D->ThisTask)
+    st->radius = SphP[particle].Center[0];
+  else
+    st->radius = PrimExch[particle].Center[0];
+#endif /* #ifdef ONEDIMS_SPHERICAL */
 
   if(DP[p].task == D->ThisTask)
     {
@@ -608,6 +627,11 @@ int voronoi::face_get_state(tessellation *T, int p, int i, struct state *st)
     }
 
   st->dtExtrapolation = All.Time - aBegin;
+
+#ifdef ONEDIMS_SPHERICAL
+  /* check for reflecting or outflowing boundaries */
+  face_boundary_check_vertex(T, p, &st->velVertex[0], &st->velVertex[1], &st->velVertex[2]);
+#endif /* #ifdef ONEDIMS_SPHERICAL */
 
   return 0;
 }
@@ -814,6 +838,10 @@ void voronoi::face_do_time_extrapolation(struct state *delta, struct state *st, 
 
   delta->press = -dt_half * (GAMMA * st->press * (grad->dvel[0][0] + grad->dvel[1][1] + grad->dvel[2][2]) +
                              st->velx * grad->dpress[0] + st->vely * grad->dpress[1] + st->velz * grad->dpress[2]);
+
+#ifdef ONEDIMS_SPHERICAL
+  delta->velx += dt_half * 2. * st->press / (st->rho * st->radius);
+#endif /* #ifdef ONEDIMS_SPHERICAL */
 
 #if defined(MAXSCALARS)
   int k;
@@ -1280,5 +1308,75 @@ void voronoi::fvs_initialize_statistics(struct fvs_stat *stat) { stat->count_dis
  *  \return void
  */
 void voronoi::fvs_evaluate_statistics(struct fvs_stat *stat) {}
+
+#ifdef ONEDIMS_SPHERICAL
+/*! \brief Checks for boundary cells with non-periodic boundary conditions.
+ *
+ *  Adjusts the velocities accordingly. GADGET-4: only the branch of ONEDIMS_SPHERICAL (the reflective inner boundary at
+ *  CoreRadius, mirror point DP[-1]) is ported; the reflective boundaries (REFLECTIVE_X/Y/Z) are not.
+ *
+ *  \param[in] T Pointer to tessellation.
+ *  \param[in] p Index in DP array.
+ *  \param[in, out] velx Velocity in x coordinate.
+ *  \param[in, out] vely Velocity in y coordinate.
+ *  \param[in, out] velz Velocity in z coordinate.
+ *
+ *  \return void
+ */
+void voronoi::face_boundary_check_vertex(tessellation *T, int p, MyFloat *velx, MyFloat *vely, MyFloat *velz)
+{
+  if(p == -1)
+    *velx *= -1;
+}
+
+/*! \brief Checks for boundary cells with non-periodic boundary conditions.
+ *
+ *  GADGET-4: only the branch of ONEDIMS_SPHERICAL is ported (see face_boundary_check_vertex()).
+ *
+ *  \param[in] p Pointer to point.
+ *  \param[in, out] velx Velocity in x direction.
+ *  \param[in, out] vely Velocity in y direction.
+ *  \param[in, out] velz Velocity in z direction.
+ *
+ *  \return void
+ */
+void voronoi::face_boundary_check(point *p, double *velx, double *vely, double *velz)
+{
+  if(p == &Mesh.DP[-1])
+    *velx *= -1;
+}
+
+/*! \brief Add source terms in 1d spherical case.
+ *
+ *  The geometric source term of the pressure in the radial momentum equation, with the pressure extrapolated to the middle of
+ *  the half-step (AREPO: apply_spherical_source_terms() in hydro/finite_volume_solver.c).
+ *
+ *  \return void
+ */
+void voronoi::apply_spherical_source_terms(void)
+{
+  particle_data *P        = Tp->P;
+  sph_particle_data *SphP = Tp->SphP;
+
+  int idx, i;
+
+  for(idx = 0; idx < Tp->TimeBinsHydro.NActiveParticles; idx++)
+    {
+      i = Tp->TimeBinsHydro.ActiveParticleList[idx];
+      if(i < 0)
+        continue;
+
+      double Pressure         = SphP[i].Pressure;
+      double dt_Extrapolation = All.Time - SphP[i].TimeLastPrimUpdate;
+      struct grad_data *grad  = &SphP[i].Grad;
+
+      Pressure += -dt_Extrapolation * (GAMMA * Pressure * (grad->dvel[0][0] + grad->dvel[1][1] + grad->dvel[2][2]) +
+                                       P[i].Vel[0] * grad->dpress[0] + P[i].Vel[1] * grad->dpress[1] + P[i].Vel[2] * grad->dpress[2]);
+
+      double dt = 0.5 * (P[i].getTimeBinHydro() ? (((integertime)1) << P[i].getTimeBinHydro()) : 0) * All.Timebase_interval;
+      SphP[i].Momentum[0] += dt * Pressure * (Mesh.VF[i + 1].area - Mesh.VF[i].area);
+    }
+}
+#endif /* #ifdef ONEDIMS_SPHERICAL */
 
 #endif /* #if defined(VORONOI) */

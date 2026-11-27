@@ -102,6 +102,9 @@ SELFGRAVITY                                   # switch to enable self-gravity of
 #JEANS_REFINEMENT=4                           # additional refinement criterion: the Jeans length is resolved by at least this number of cells
 #PASSIVE_SCALARS=3                            # number of passive scalar fields advected with the gas (cells only)
 #GRAVITY_NOT_PERIODIC                         # open (non-periodic) gravity in the periodic box of the cells (AREPO's option)
+#ONEDIMS_SPHERICAL                            # with ONEDIMS: spherically symmetric 1D mesh (radial shells), monopole self-gravity
+#OPTIMIZE_MEMORY_USAGE                        # mesh points do not store their mapped coordinates (recomputed when needed; 3D and 1D)
+#REFINEMENT_HIGH_RES_GAS                      # zoom simulations: only gas of the high-resolution region is refined and derefined
 #READ_MASS_AS_DENSITY_IN_INPUT               # the mass field of gas in the initial conditions holds the density
 #OUTPUT_CENTER_OF_MASS                        # output centre of mass of cells (the coordinates are those of the mesh-generating points)
 #OUTPUT_VOLUME                                # output volume of cells

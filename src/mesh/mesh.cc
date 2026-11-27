@@ -164,7 +164,11 @@ void voronoi::mesh_init(void)
     double mass = 0, glob_mass;
 
     for(int i = 0; i < Tp->NumGas; i++)
+#ifdef REFINEMENT_HIGH_RES_GAS
+      if(SphP[i].AllowRefinement != 0) /* as AREPO: only cells that may be refined */
+#else
       if(P[i].getType() == 0)
+#endif
         {
           num += 1;
           mass += P[i].getMass();
@@ -172,6 +176,10 @@ void voronoi::mesh_init(void)
 
     MPI_Allreduce(&num, &glob_num, 1, MPI_LONG_LONG, MPI_SUM, D->Communicator);
     MPI_Allreduce(&mass, &glob_mass, 1, MPI_DOUBLE, MPI_SUM, D->Communicator);
+
+    if(Tp->TotNumGas > 0 && (glob_num == 0 || glob_mass == 0))
+      Terminate("TotNumGas(=%lld) > 0 && (glob_num(=%lld) == 0 || glob_mass(=%g) == 0)", (long long)Tp->TotNumGas, glob_num,
+                glob_mass);
 
     if(All.ReferenceGasPartMass == 0)
       {

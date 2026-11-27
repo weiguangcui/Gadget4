@@ -30,8 +30,8 @@
  * \par Port to GADGET-4
  *
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/mesh/criterion_derefinement.c.
- * The functions are members of class voronoi (mesh/mesh.h). Left out: the branches of AREPO's
- * REFINEMENT_HIGH_RES_GAS and NODEREFINE_BACKGROUND_GRID options.
+ * The functions are members of class voronoi (mesh/mesh.h). Left out: the branch of AREPO's NODEREFINE_BACKGROUND_GRID
+ * option (that of REFINEMENT_HIGH_RES_GAS is ported, M11).
  *
  * \par Major modifications and contributions:
  *
@@ -79,6 +79,11 @@
  */
 int voronoi::derefine_should_this_cell_be_merged(int i, int flag)
 {
+#ifdef REFINEMENT_HIGH_RES_GAS
+  if(Tp->SphP[i].AllowRefinement == 0)
+    return 0;
+#endif /* #ifdef REFINEMENT_HIGH_RES_GAS */
+
 #if defined(REFINEMENT_VOLUME_LIMIT)
   sph_particle_data *SphP = Tp->SphP;
 

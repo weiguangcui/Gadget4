@@ -114,6 +114,15 @@ void sim::init(int RestartSnapNum)
     Sp.P[i].setSofteningClass(All.SofteningClassOfPartType[Sp.P[i].getType()]);
 #endif
 
+#if defined(VORONOI) && defined(REFINEMENT) && defined(REFINEMENT_HIGH_RES_GAS)
+  /* as AREPO (io/read_ic.c): all gas that is already present in the ICs is allowed to be (de-)refined, unless it is heavier
+   * than 1.2 reference masses */
+  if(All.RestartFlag == RST_BEGIN)
+    for(int i = 0; i < Sp.NumGas; i++)
+      if(All.ReferenceGasPartMass == 0 || Sp.P[i].getMass() < 1.2 * All.ReferenceGasPartMass)
+        Sp.SphP[i].AllowRefinement = 1;
+#endif
+
 #ifdef GENERATE_GAS_IN_ICS
   if(All.RestartFlag == RST_BEGIN)
     {
@@ -154,6 +163,14 @@ void sim::init(int RestartSnapNum)
       Domain.domain_resize_storage(count + Sp.NumPart, count, 0);
 
       memmove(Sp.P + count, Sp.P, sizeof(particle_data) * Sp.NumPart);
+
+#if defined(VORONOI) && defined(REFINEMENT_HIGH_RES_GAS)
+      /* as AREPO (io/read_ic.c): make sure that AllowRefinement is shifted with the particles (AREPO copies upwards, which
+       * overwrites values before they are copied if fewer cells are added than there are; here downwards); the flags of the
+       * new cells are set below */
+      for(int i = Sp.NumGas - 1; i >= 0; i--)
+        Sp.SphP[i + count].AllowRefinement = Sp.SphP[i].AllowRefinement;
+#endif
 
       Sp.NumPart += count;
       Sp.NumGas += count;
@@ -197,6 +214,12 @@ void sim::init(int RestartSnapNum)
             Sp.P[i].OldAcc *= (1 - fac);
 #endif
 
+#if defined(VORONOI) && defined(REFINEMENT_HIGH_RES_GAS)
+            /* as AREPO (io/read_ic.c): by default, new cells are not allowed to be refined; gas produced by splitting a high
+             * res DM particle (type 1) is */
+            Sp.SphP[j].AllowRefinement = (Sp.P[i].getType() == 1) ? 2 : 0;
+#endif
+
             Sp.P[j].setType(0);
 #if NSOFTCLASSES > 1
             Sp.P[j].setSofteningClass(All.SofteningClassOfPartType[0]);
@@ -229,6 +252,13 @@ void sim::init(int RestartSnapNum)
 
       mpi_printf("\nGENERATE_GAS_IN_ICS: Generated gas particles from DM particle distribution.  TotNumGas=%lld\n\n", Sp.TotNumGas);
     }
+#endif
+
+#if defined(VORONOI) && defined(REFINEMENT_HIGH_RES_GAS)
+  /* as AREPO (io/read_ic.c): the mass of high-resolution gas is the mass of the cells that may be refined */
+  if(All.RestartFlag == RST_BEGIN)
+    for(int i = 0; i < Sp.NumGas; i++)
+      Sp.SphP[i].HighResMass = Sp.SphP[i].AllowRefinement ? Sp.P[i].getMass() : 0;
 #endif
 
 #ifdef STARFORMATION

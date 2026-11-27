@@ -399,6 +399,26 @@
 #error "VORONOI: star formation cannot be combined with VORONOI_STATIC_MESH"
 #endif
 
+/* as in AREPO, whose 2D mesh code reads the mapped coordinates that OPTIMIZE_MEMORY_USAGE removes from the points */
+#if defined(OPTIMIZE_MEMORY_USAGE) && defined(TWODIMS)
+#error "OPTIMIZE_MEMORY_USAGE is not available in 2D (TWODIMS)"
+#endif
+
+/* the spherically symmetric 1D mesh (AREPO's ONEDIMS_SPHERICAL); its self-gravity is the monopole of the cells */
+#if defined(ONEDIMS_SPHERICAL) && !defined(ONEDIMS)
+#error "ONEDIMS_SPHERICAL requires ONEDIMS"
+#endif
+
+#if defined(ONEDIMS_SPHERICAL) && (defined(PMGRID) || defined(FMM) || defined(GRAVITY_NOT_PERIODIC))
+#error "ONEDIMS_SPHERICAL: the gravity of the cells is a monopole; PMGRID, FMM and GRAVITY_NOT_PERIODIC cannot be used"
+#endif
+
+/* the monopole replaces the tree and the direct summation (AREPO's direct summation would be used for few active cells, but
+ * misses the gravitational constant), and the force test needs the Ewald tables, which are not set up */
+#if defined(ONEDIMS_SPHERICAL) && (defined(ALLOW_DIRECT_SUMMATION) || defined(FORCETEST))
+#error "ONEDIMS_SPHERICAL cannot be combined with ALLOW_DIRECT_SUMMATION or FORCETEST"
+#endif
+
 /* as in AREPO (main/allvars.h): if gradients are written to snapshots, they are computed anew right before the output,
  * so that they belong to the state that is written */
 #if defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) || defined(OUTPUT_VELOCITY_GRADIENT) || \
@@ -419,7 +439,8 @@
     defined(JEANS_REFINEMENT) || defined(READ_MASS_AS_DENSITY_IN_INPUT) || defined(OUTPUT_CENTER_OF_MASS) ||                      \
     defined(OUTPUT_VOLUME) || defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) ||                            \
     defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE) || defined(OUTPUT_CSND) || \
-    defined(PASSIVE_SCALARS) || defined(GRAVITY_NOT_PERIODIC)
+    defined(PASSIVE_SCALARS) || defined(GRAVITY_NOT_PERIODIC) || defined(ONEDIMS_SPHERICAL) || defined(OPTIMIZE_MEMORY_USAGE) || \
+    defined(REFINEMENT_HIGH_RES_GAS)
 #error "The moving-mesh options require VORONOI"
 #endif
 

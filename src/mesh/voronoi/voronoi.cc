@@ -56,8 +56,8 @@
  *   the case at start-up, after a restart and after a domain decomposition (documentation/moving_mesh_design.md,
  *   section 6.3). In 1D, where no routine reads the list, it is not built.
  * - Positions of mesh-generating points are converted from GADGET-4's integer coordinates.
- * - Left out: the branches of AREPO's CREATE_FULL_MESH, DOUBLE_STENCIL, OPTIMIZE_MEMORY_USAGE and VERBOSE options
- *   and of the reflective boundaries.
+ * - Left out: the branches of AREPO's CREATE_FULL_MESH, DOUBLE_STENCIL and VERBOSE options and of the reflective
+ *   boundaries (those of OPTIMIZE_MEMORY_USAGE are ported, M11).
  *
  * \par Major modifications and contributions:
  *
@@ -232,7 +232,9 @@ void voronoi::create_mesh(void)
 
       for(i = 0; i < n; i++)
         {
+#ifndef OPTIMIZE_MEMORY_USAGE
           set_integers_for_point(&Mesh, skip + i);
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE */
           tlast = insert_point(&Mesh, skip + i, tlast);
         }
 
@@ -784,7 +786,11 @@ double voronoi::get_cell_radius(int i)
   cellrad = sqrt(SphP[i].Volume / M_PI);
 #else /* #ifdef TWODIMS */
 #ifdef ONEDIMS
+#ifdef ONEDIMS_SPHERICAL
+  cellrad = SphP[i].ShellHalfWidth; /* AREPO: 0.5 * (Mesh.VF[i + 1].cx - Mesh.VF[i].cx), stored when the faces are computed */
+#else  /* #ifdef ONEDIMS_SPHERICAL */
   cellrad = 0.5 * SphP[i].Volume;
+#endif /* #ifdef ONEDIMS_SPHERICAL #else */
 #else  /* #ifdef ONEDIMS */
   cellrad = pow(SphP[i].Volume * 3.0 / (4.0 * M_PI), 1.0 / 3);
 #endif /* #ifdef ONEDIMS #else */

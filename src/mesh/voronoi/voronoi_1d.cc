@@ -78,6 +78,9 @@
 #include "../../sort/cxxsort.h"
 #include "../../system/system.h"
 
+#ifndef ONEDIMS_SPHERICAL /* (with ONEDIMS_SPHERICAL, voronoi_1d_spherical.cc holds these functions; voronoi_1D_order() below is
+                             used by both) */
+
 /*! \brief Initialises 1d tessellation and create all-enclosing segment.
  *
  *  \param[out] T Pointer to tessllation structure which is set and its arrays
@@ -253,6 +256,8 @@ void voronoi::compute_voronoi_faces_and_volumes(void)
       SphP[i].SurfaceArea = 2.;
     }
 }
+
+#endif /* #ifndef ONEDIMS_SPHERICAL */
 
 /*! \brief Data for 1d Voronoi mesh.
  */

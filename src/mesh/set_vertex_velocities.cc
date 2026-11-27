@@ -32,8 +32,9 @@
  * point is converted from GADGET-4's integer coordinates where AREPO reads P[i].Pos. The long-range
  * gravitational acceleration is added under GADGET-4's condition for the existence of P[i].GravPM.
  * With VORONOI_STATIC_MESH, the part of the function after the early return is not compiled. Left out:
- * the branches of AREPO's MHD, MESHRELAX, NOHYDRO, ONEDIMS_SPHERICAL, EXACT_GRAVITY_FOR_PARTICLE_TYPE and
- * OUTPUT_VERTEX_VELOCITY_DIVERGENCE options, and validate_vertex_velocities() of the reflective boundaries.
+ * the branches of AREPO's MHD, MESHRELAX, NOHYDRO, EXACT_GRAVITY_FOR_PARTICLE_TYPE and
+ * OUTPUT_VERTEX_VELOCITY_DIVERGENCE options, and validate_vertex_velocities() of the reflective boundaries. The branch of
+ * ONEDIMS_SPHERICAL (validate_vertex_velocities_1d()) is ported (M11).
  *
  * \par Major modifications and contributions:
  *
@@ -270,8 +271,33 @@ void voronoi::set_vertex_velocities(void)
         SphP[i].VelVertex[j] = 0; /* vertex velocities for unused dimensions set to zero */
     }
 
+#ifdef ONEDIMS_SPHERICAL
+  validate_vertex_velocities_1d();
+#endif /* #ifdef ONEDIMS_SPHERICAL */
+
   TIMER_STOP(CPU_SET_VERTEXVELS);
 #endif /* #if defined (VORONOI_STATIC_MESH) #else */
 }
+
+#ifdef ONEDIMS_SPHERICAL
+/*! \brief Handles inner boundary cells in 1d spherical case.
+ *
+ *  The mesh-generating point of the innermost cell is not moved inside CoreRadius.
+ *
+ *  \return void
+ */
+void voronoi::validate_vertex_velocities_1d(void)
+{
+  particle_data *P        = Tp->P;
+  sph_particle_data *SphP = Tp->SphP;
+
+  double pos[3];
+  Tp->intpos_to_pos(P[0].IntPos, pos); /* GADGET-4: AREPO reads P[0].Pos[0] */
+
+  double dt = (P[0].getTimeBinHydro() ? (((integertime)1) << P[0].getTimeBinHydro()) : 0) * All.Timebase_interval;
+  if(pos[0] + dt * SphP[0].VelVertex[0] < All.CoreRadius)
+    SphP[0].VelVertex[0] = 0.;
+}
+#endif /* #ifdef ONEDIMS_SPHERICAL */
 
 #endif /* #if defined(VORONOI) */

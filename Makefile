@@ -406,7 +406,7 @@ OBJS    += mesh/mesh.o mesh/set_vertex_velocities.o mesh/timestep_treebased.o \
            mesh/refinement.o mesh/criterion_refinement.o mesh/criterion_derefinement.o \
            mesh/voronoi/voronoi_refinement.o mesh/voronoi/voronoi_derefinement.o \
            mesh/voronoi/voronoi.o mesh/voronoi/voronoi_exchange.o \
-           mesh/voronoi/voronoi_1d.o mesh/voronoi/voronoi_gradients_onedims.o \
+           mesh/voronoi/voronoi_1d.o mesh/voronoi/voronoi_1d_spherical.o mesh/voronoi/voronoi_gradients_onedims.o \
            mesh/voronoi/voronoi_2d.o mesh/voronoi/voronoi_3d.o mesh/voronoi/mpz_extension.o \
            mesh/voronoi/voronoi_ghost_search.o mesh/voronoi/voronoi_dynamic_update.o \
            mesh/voronoi/voronoi_check.o mesh/voronoi/voronoi_gradients_lsf.o \

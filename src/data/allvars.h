@@ -268,6 +268,11 @@ struct global_data_all_processes : public parameters
   double MaxVolume;
 #endif
 
+#ifdef ONEDIMS_SPHERICAL
+  double CoreRadius; /*!< inner boundary of the spherically symmetric 1D mesh */
+  double CoreMass;   /*!< mass inside CoreRadius (for the monopole gravity) */
+#endif
+
   double TotCountReducedFluxes; /*!< number of faces at which the flux limiter reduced the flux, summed over the run */
   double TotCountFluxes;        /*!< number of faces across which fluxes were exchanged, summed over the run */
 #endif /* #ifdef VORONOI */

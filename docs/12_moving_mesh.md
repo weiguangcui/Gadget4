@@ -13,7 +13,7 @@ mapping of AREPO's files and variables to GADGET-4, and all
 intentional deviations from AREPO are described in
 `documentation/moving_mesh_design.md`.
 
-**Status (milestones M4 to M10).** The finite-volume solver (exact and
+**Status (milestones M4 to M11).** The finite-volume solver (exact and
 HLLC Riemann solvers, slope-limited linear reconstruction, the two flux
 half-steps per step of Pakmor et al. 2016, motion and regularization
 of the mesh), the construction of the mesh in 1D, 2D and 3D on any
@@ -22,7 +22,11 @@ criterion, the coupling of the cells to self-gravity, refinement and
 derefinement, comoving integration and passive scalars are ported and
 tested against AREPO. GADGET-4's cooling and star formation act on
 cells as on SPH particles. GADGET-4's analysis modules (FoF, SUBFIND,
-merger trees, light-cones) work with cells.
+merger trees, light-cones) work with cells. AREPO's spherically
+symmetric 1D mesh (`ONEDIMS_SPHERICAL`), its memory option
+`OPTIMIZE_MEMORY_USAGE` and its refinement restricted to
+high-resolution gas (`REFINEMENT_HIGH_RES_GAS`) are ported; MHD is not
+yet.
 
 
 Usage                                                      {#mm_usage}
@@ -102,8 +106,10 @@ periodic box, which replaces AREPO's `noh_3d` for the same reason),
 `examples/sfr_box_3d` (cooling and star formation, each with an SPH
 version for comparison), `examples/evrard_open_3d` (open gravity
 in the periodic box of the cells), and `examples/cosmo_box_adiabatic_3d`
-(FoF and SUBFIND), `examples/lightcone_3d` (light-cones) and
-`examples/mergertree_box_3d` (merger trees).
+(FoF and SUBFIND), `examples/lightcone_3d` (light-cones),
+`examples/mergertree_box_3d` (merger trees),
+`examples/polytrope_1d_spherical` (spherically symmetric 1D mesh) and
+`examples/sedov_highres_3d` (refinement of high-resolution gas only).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 
@@ -224,6 +230,16 @@ a Zel'dovich pancake (`lightcone_3d`), every cell crossing the
 light-cone is recorded once, where the snapshots before and after put
 it (to 7e-5 Mpc/h), and the mass maps hold exactly the recorded
 mass, as with SPH.
+
+**Spherical 1D mesh, memory option, high-resolution gas.** A polytrope
+in hydrostatic equilibrium on a spherically symmetric 1D mesh
+(`polytrope_1d_spherical`) stays in equilibrium as in AREPO; the two
+codes agree to 1e-13. With `OPTIMIZE_MEMORY_USAGE` the results are bit
+for bit those without it, and the points of the mesh take half the
+memory. In a blast in a box of two resolutions (`sedov_highres_3d`),
+only the cells of the high-resolution half are refined and derefined;
+the number of cells and the high-resolution gas that flows into the
+low-resolution half agree with AREPO to a few per cent.
 
 AREPO shifts the whole box by a random vector at every domain
 decomposition when self-gravity is on, and then writes a wrong

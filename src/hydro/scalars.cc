@@ -36,7 +36,7 @@
  *
  * New in GADGET-4: with STARFORMATION, the metallicity of GADGET-4's star-formation model (SphP.Metallicity and
  * SphP.MassMetallicity) is registered as a passive scalar, so that metals move with the gas
- * (documentation/moving_mesh_design.md, section 13.1). Left out: the scalar of AREPO's REFINEMENT_HIGH_RES_GAS option.
+ * (documentation/moving_mesh_design.md, section 13.1). The scalar of AREPO's REFINEMENT_HIGH_RES_GAS option is ported (M11).
  *
  * \par Major modifications and contributions:
  *
@@ -79,6 +79,12 @@ void voronoi::init_scalars()
   sph_particle_data *SphP = SphPRef;
 
   N_Scalar = 0;
+
+#if defined(REFINEMENT_HIGH_RES_GAS)
+  ScalarIndex.HighResMass = scalar_init(&SphP[0].HighResDensity, &SphP[0].HighResMass, SCALAR_TYPE_PASSIVE);
+  if(ScalarIndex.HighResMass == -1)
+    Terminate("ScalarIndex.HighResMass initialized incorrectly\n");
+#endif /* #if defined(REFINEMENT_HIGH_RES_GAS) */
 
 #ifdef PASSIVE_SCALARS
   for(int i = 0; i < PASSIVE_SCALARS; i++)

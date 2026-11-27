@@ -99,7 +99,7 @@
  * The functions are members of class voronoi (mesh/mesh.h), as are AREPO's global variables DPinfinity,
  * CentralOffsetX/Y/Z and ConversionFac. Left out: the output of the mesh geometry (get_line_segments(),
  * get_voronoi_face_vertex_indices() and the functions after it, write_voronoi_mesh()), and the branches of
- * AREPO's OPTIMIZE_MEMORY_USAGE, TETRA_INDEX_IN_FACE, VERBOSE and reflective-boundary options.
+ * AREPO's TETRA_INDEX_IN_FACE, VERBOSE and reflective-boundary options. Those of OPTIMIZE_MEMORY_USAGE are ported (M11).
  *
  * \par Major modifications and contributions:
  *
@@ -306,8 +306,10 @@ void voronoi::initialize_and_create_first_tetra(tessellation *T)
 
   ConversionFac = 1.0 / (1.001 * tetra_sidelength);
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   for(i = -4; i < 0; i++)
     set_integers_for_point(T, i);
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE */
 }
 
 /*! \brief Calculate cell volumes and face areas of mesh.
@@ -1771,6 +1773,7 @@ int voronoi::convex_edge_test(tessellation *T, int tt, int tip, int *edgenr)
 
   CountConvexEdgeTest++;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   double ax = p1->xx - p0->xx;
   double ay = p1->yy - p0->yy;
   double az = p1->zz - p0->zz;
@@ -1786,6 +1789,33 @@ int voronoi::convex_edge_test(tessellation *T, int tt, int tip, int *edgenr)
   double qx = p4->xx - p0->xx;
   double qy = p4->yy - p0->yy;
   double qz = p4->zz - p0->zz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double ax, ay, az, bx, by, bz, cx, cy, cz, qx, qy, qz;
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p0, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  ax = pB_xyz[0] - pA_xyz[0];
+  ay = pB_xyz[1] - pA_xyz[1];
+  az = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  bx = pB_xyz[0] - pA_xyz[0];
+  by = pB_xyz[1] - pA_xyz[1];
+  bz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p3, pB_ixyz, pB_xyz);
+  cx = pB_xyz[0] - pA_xyz[0];
+  cy = pB_xyz[1] - pA_xyz[1];
+  cz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p4, pB_ixyz, pB_xyz);
+  qx = pB_xyz[0] - pA_xyz[0];
+  qy = pB_xyz[1] - pA_xyz[1];
+  qz = pB_xyz[2] - pA_xyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   double mv_data[] = {ax, bx, cx, qx, ay, by, cy, qy, az, bz, cz, qz};
   double x[3];
@@ -2757,6 +2787,7 @@ int voronoi::InTetra(tessellation *T, int tt, point *p, int *edgeface_nr, int *n
 
   Count_InTetra++;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   double ax = p1->xx - p0->xx;
   double ay = p1->yy - p0->yy;
   double az = p1->zz - p0->zz;
@@ -2772,6 +2803,33 @@ int voronoi::InTetra(tessellation *T, int tt, point *p, int *edgeface_nr, int *n
   double qx = p->xx - p0->xx;
   double qy = p->yy - p0->yy;
   double qz = p->zz - p0->zz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double ax, ay, az, bx, by, bz, cx, cy, cz, qx, qy, qz;
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p0, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  ax = pB_xyz[0] - pA_xyz[0];
+  ay = pB_xyz[1] - pA_xyz[1];
+  az = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  bx = pB_xyz[0] - pA_xyz[0];
+  by = pB_xyz[1] - pA_xyz[1];
+  bz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p3, pB_ixyz, pB_xyz);
+  cx = pB_xyz[0] - pA_xyz[0];
+  cy = pB_xyz[1] - pA_xyz[1];
+  cz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p, pB_ixyz, pB_xyz);
+  qx = pB_xyz[0] - pA_xyz[0];
+  qy = pB_xyz[1] - pA_xyz[1];
+  qz = pB_xyz[2] - pA_xyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   double mv_data[] = {ax, bx, cx, qx, ay, by, cy, qy, az, bz, cz, qz};
   double x[3];
@@ -3259,6 +3317,7 @@ void voronoi::get_circumcircle_exact(tessellation *T, int tt, double *x, double 
   mpz_init(cy);
   mpz_init(cz);
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   MY_mpz_set_si(tmp, p1->ix);
   MY_mpz_sub_ui(ax, tmp, p0->ix);
   MY_mpz_set_si(tmp, p1->iy);
@@ -3279,6 +3338,36 @@ void voronoi::get_circumcircle_exact(tessellation *T, int tt, double *x, double 
   MY_mpz_sub_ui(cy, tmp, p0->iy);
   MY_mpz_set_si(tmp, p3->iz);
   MY_mpz_sub_ui(cz, tmp, p0->iz);
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+  double pA_xyz[3], pB_xyz[3];
+
+  get_integers_for_point(p0, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  MY_mpz_set_si(tmp, pB_ixyz[0]);
+  MY_mpz_sub_ui(ax, tmp, pA_ixyz[0]);
+  MY_mpz_set_si(tmp, pB_ixyz[1]);
+  MY_mpz_sub_ui(ay, tmp, pA_ixyz[1]);
+  MY_mpz_set_si(tmp, pB_ixyz[2]);
+  MY_mpz_sub_ui(az, tmp, pA_ixyz[2]);
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  MY_mpz_set_si(tmp, pB_ixyz[0]);
+  MY_mpz_sub_ui(bx, tmp, pA_ixyz[0]);
+  MY_mpz_set_si(tmp, pB_ixyz[1]);
+  MY_mpz_sub_ui(by, tmp, pA_ixyz[1]);
+  MY_mpz_set_si(tmp, pB_ixyz[2]);
+  MY_mpz_sub_ui(bz, tmp, pA_ixyz[2]);
+
+  get_integers_for_point(p3, pB_ixyz, pB_xyz);
+  MY_mpz_set_si(tmp, pB_ixyz[0]);
+  MY_mpz_sub_ui(cx, tmp, pA_ixyz[0]);
+  MY_mpz_set_si(tmp, pB_ixyz[1]);
+  MY_mpz_sub_ui(cy, tmp, pA_ixyz[1]);
+  MY_mpz_set_si(tmp, pB_ixyz[2]);
+  MY_mpz_sub_ui(cz, tmp, pA_ixyz[2]);
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   mpz_set(tmp, ax);
   mpz_mul(AA, tmp, ax);
@@ -3321,6 +3410,7 @@ void voronoi::get_circumcircle_exact(tessellation *T, int tt, double *x, double 
   mpz_cdiv_q(tmp, detC, det);
   mpz_tdiv_q_2exp(qz, tmp, 1);
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   MY_mpz_set_si(tmp, p0->ix);
   mpz_add(AA, qx, tmp);
 
@@ -3329,6 +3419,16 @@ void voronoi::get_circumcircle_exact(tessellation *T, int tt, double *x, double 
 
   MY_mpz_set_si(tmp, p0->iz);
   mpz_add(CC, qz, tmp);
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  MY_mpz_set_si(tmp, pA_ixyz[0]);
+  mpz_add(AA, qx, tmp);
+
+  MY_mpz_set_si(tmp, pA_ixyz[1]);
+  mpz_add(BB, qy, tmp);
+
+  MY_mpz_set_si(tmp, pA_ixyz[2]);
+  mpz_add(CC, qz, tmp);
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
   double xx, yy, zz;
 
   xx = mpz_get_d(AA);
@@ -3400,6 +3500,7 @@ void voronoi::update_circumcircle(tessellation *T, int tt)
   if(isInfinity(p0) || isInfinity(p1) || isInfinity(p2) || isInfinity(p3))
     return;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   double ax = p1->xx - p0->xx;
   double ay = p1->yy - p0->yy;
   double az = p1->zz - p0->zz;
@@ -3411,6 +3512,28 @@ void voronoi::update_circumcircle(tessellation *T, int tt)
   double cx = p3->xx - p0->xx;
   double cy = p3->yy - p0->yy;
   double cz = p3->zz - p0->zz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double ax, ay, az, bx, by, bz, cx, cy, cz;
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p0, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  ax = pB_xyz[0] - pA_xyz[0];
+  ay = pB_xyz[1] - pA_xyz[1];
+  az = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  bx = pB_xyz[0] - pA_xyz[0];
+  by = pB_xyz[1] - pA_xyz[1];
+  bz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p3, pB_ixyz, pB_xyz);
+  cx = pB_xyz[0] - pA_xyz[0];
+  cy = pB_xyz[1] - pA_xyz[1];
+  cz = pB_xyz[2] - pA_xyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   double aa = 0.5 * (ax * ax + ay * ay + az * az);
   double bb = 0.5 * (bx * bx + by * by + bz * bz);
@@ -3446,9 +3569,15 @@ void voronoi::update_circumcircle(tessellation *T, int tt)
     }
   else
     {
+#ifndef OPTIMIZE_MEMORY_USAGE
       x[0] += p0->xx;
       x[1] += p0->yy;
       x[2] += p0->zz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+      x[0] += pA_xyz[0];
+      x[1] += pA_xyz[1];
+      x[2] += pA_xyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
       tc->cx = (x[0] - 1.0) / ConversionFac + CentralOffsetX;
       tc->cy = (x[1] - 1.0) / ConversionFac + CentralOffsetY;
@@ -3472,6 +3601,7 @@ int voronoi::test_tetra_orientation(point *p0, point *p1, point *p2, point *p3)
   if(isInfinity(p0) || isInfinity(p1) || isInfinity(p2) || isInfinity(p3))
     return +1;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   nx = (p1->yy - p0->yy) * (p2->zz - p0->zz) - (p1->zz - p0->zz) * (p2->yy - p0->yy);
   ny = (p1->zz - p0->zz) * (p2->xx - p0->xx) - (p1->xx - p0->xx) * (p2->zz - p0->zz);
   nz = (p1->xx - p0->xx) * (p2->yy - p0->yy) - (p1->yy - p0->yy) * (p2->xx - p0->xx);
@@ -3479,6 +3609,26 @@ int voronoi::test_tetra_orientation(point *p0, point *p1, point *p2, point *p3)
     return +1;
   else
     return -1;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  IntegerMapType p0_ixyz[3], p1_ixyz[3], p2_ixyz[3], p3_ixyz[3];
+  double p0_xyz[3], p1_xyz[3], p2_xyz[3], p3_xyz[3];
+
+  get_integers_for_point(p0, p0_ixyz, p0_xyz);
+  get_integers_for_point(p1, p1_ixyz, p1_xyz);
+  get_integers_for_point(p2, p2_ixyz, p2_xyz);
+  get_integers_for_point(p3, p3_ixyz, p3_xyz);
+
+  nx = (p1_xyz[1] - p0_xyz[1]) * (p2_xyz[2] - p0_xyz[2]) - (p1_xyz[2] - p0_xyz[2]) * (p2_xyz[1] - p0_xyz[1]);
+  ny = (p1_xyz[2] - p0_xyz[2]) * (p2_xyz[0] - p0_xyz[0]) - (p1_xyz[0] - p0_xyz[0]) * (p2_xyz[2] - p0_xyz[2]);
+  nz = (p1_xyz[0] - p0_xyz[0]) * (p2_xyz[1] - p0_xyz[1]) - (p1_xyz[1] - p0_xyz[1]) * (p2_xyz[0] - p0_xyz[0]);
+
+  get_integers_for_point(p3, p3_ixyz, p3_xyz);
+
+  if(nx * (p3_xyz[0] - p0_xyz[0]) + ny * (p3_xyz[1] - p0_xyz[1]) + nz * (p3_xyz[2] - p0_xyz[2]) >= 0)
+    return +1;
+  else
+    return -1;
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 }
 
 /*! \brief Calculate the volume of a tetrahedron.
@@ -3596,6 +3746,7 @@ int voronoi::solve_linear_equations(double *m, double *res)
  *
  *  \return void
  */
+#ifndef OPTIMIZE_MEMORY_USAGE
 void voronoi::set_integers_for_pointer(point *p)
 {
   p->xx = (p->x - CentralOffsetX) * ConversionFac + 1.0;
@@ -3616,6 +3767,7 @@ void voronoi::set_integers_for_pointer(point *p)
   p->yy = mask_voronoi_int(p->yy);
   p->zz = mask_voronoi_int(p->zz);
 }
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE */
 
 /*! \brief Checks if point is within a sphere using arbitrary precision
  *         operations.
@@ -3637,6 +3789,7 @@ int voronoi::InSphere_Exact(point *p0, point *p1, point *p2, point *p3, point *p
   if(isInfinity(p0) || isInfinity(p1) || isInfinity(p2) || isInfinity(p3))
     return -1;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   ax = p0->ix - p->ix;
   ay = p0->iy - p->iy;
   az = p0->iz - p->iz;
@@ -3652,6 +3805,32 @@ int voronoi::InSphere_Exact(point *p0, point *p1, point *p2, point *p3, point *p
   dx = p3->ix - p->ix;
   dy = p3->iy - p->iy;
   dz = p3->iz - p->iz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p0, pB_ixyz, pB_xyz);
+  ax = pB_ixyz[0] - pA_ixyz[0];
+  ay = pB_ixyz[1] - pA_ixyz[1];
+  az = pB_ixyz[2] - pA_ixyz[2];
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  bx = pB_ixyz[0] - pA_ixyz[0];
+  by = pB_ixyz[1] - pA_ixyz[1];
+  bz = pB_ixyz[2] - pA_ixyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  cx = pB_ixyz[0] - pA_ixyz[0];
+  cy = pB_ixyz[1] - pA_ixyz[1];
+  cz = pB_ixyz[2] - pA_ixyz[2];
+
+  get_integers_for_point(p3, pB_ixyz, pB_xyz);
+  dx = pB_ixyz[0] - pA_ixyz[0];
+  dy = pB_ixyz[1] - pA_ixyz[1];
+  dz = pB_ixyz[2] - pA_ixyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   mpz_t ab, bc, cd, da, ac, bd;
 
@@ -3840,6 +4019,7 @@ int voronoi::InSphere_Quick(point *p0, point *p1, point *p2, point *p3, point *p
   if(isInfinity(p0) || isInfinity(p1) || isInfinity(p2) || isInfinity(p3))
     return -1;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   ax = p0->xx - p->xx;
   ay = p0->yy - p->yy;
   az = p0->zz - p->zz;
@@ -3855,6 +4035,32 @@ int voronoi::InSphere_Quick(point *p0, point *p1, point *p2, point *p3, point *p
   dx = p3->xx - p->xx;
   dy = p3->yy - p->yy;
   dz = p3->zz - p->zz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p0, pB_ixyz, pB_xyz);
+  ax = pB_xyz[0] - pA_xyz[0];
+  ay = pB_xyz[1] - pA_xyz[1];
+  az = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  bx = pB_xyz[0] - pA_xyz[0];
+  by = pB_xyz[1] - pA_xyz[1];
+  bz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  cx = pB_xyz[0] - pA_xyz[0];
+  cy = pB_xyz[1] - pA_xyz[1];
+  cz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p3, pB_ixyz, pB_xyz);
+  dx = pB_xyz[0] - pA_xyz[0];
+  dy = pB_xyz[1] - pA_xyz[1];
+  dz = pB_xyz[2] - pA_xyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   ab = ax * by - bx * ay;
   bc = bx * cy - cx * by;
@@ -3907,6 +4113,7 @@ int voronoi::InSphere_Errorbound(point *p0, point *p1, point *p2, point *p3, poi
   if(isInfinity(p0) || isInfinity(p1) || isInfinity(p2) || isInfinity(p3))
     return -1;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   ax = p0->xx - p->xx;
   ay = p0->yy - p->yy;
   az = p0->zz - p->zz;
@@ -3922,6 +4129,32 @@ int voronoi::InSphere_Errorbound(point *p0, point *p1, point *p2, point *p3, poi
   dx = p3->xx - p->xx;
   dy = p3->yy - p->yy;
   dz = p3->zz - p->zz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p0, pB_ixyz, pB_xyz);
+  ax = pB_xyz[0] - pA_xyz[0];
+  ay = pB_xyz[1] - pA_xyz[1];
+  az = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  bx = pB_xyz[0] - pA_xyz[0];
+  by = pB_xyz[1] - pA_xyz[1];
+  bz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  cx = pB_xyz[0] - pA_xyz[0];
+  cy = pB_xyz[1] - pA_xyz[1];
+  cz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p3, pB_ixyz, pB_xyz);
+  dx = pB_xyz[0] - pA_xyz[0];
+  dy = pB_xyz[1] - pA_xyz[1];
+  dz = pB_xyz[2] - pA_xyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   double axby = ax * by;
   double bxay = bx * ay;
@@ -4003,6 +4236,7 @@ int voronoi::Orient3d_Exact(point *p0, point *p1, point *p2, point *p3)
   IntegerMapType ay, by, cy;
   IntegerMapType az, bz, cz;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   ax = p0->ix - p3->ix;
   ay = p0->iy - p3->iy;
   az = p0->iz - p3->iz;
@@ -4014,6 +4248,27 @@ int voronoi::Orient3d_Exact(point *p0, point *p1, point *p2, point *p3)
   cx = p2->ix - p3->ix;
   cy = p2->iy - p3->iy;
   cz = p2->iz - p3->iz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p3, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p0, pB_ixyz, pB_xyz);
+  ax = pB_ixyz[0] - pA_ixyz[0];
+  ay = pB_ixyz[1] - pA_ixyz[1];
+  az = pB_ixyz[2] - pA_ixyz[2];
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  bx = pB_ixyz[0] - pA_ixyz[0];
+  by = pB_ixyz[1] - pA_ixyz[1];
+  bz = pB_ixyz[2] - pA_ixyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  cx = pB_ixyz[0] - pA_ixyz[0];
+  cy = pB_ixyz[1] - pA_ixyz[1];
+  cz = pB_ixyz[2] - pA_ixyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   mpz_t bz_cy, by_cz, cz_ay, cy_az, az_by, ay_bz;
   mpz_t bz2, by2, cz2, cy2, az2, ay2;
@@ -4116,6 +4371,7 @@ int voronoi::Orient3d_Quick(point *p0, point *p1, point *p2, point *p3)
   double ay, by, cy;
   double az, bz, cz;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   ax = p0->xx - p3->xx;
   ay = p0->yy - p3->yy;
   az = p0->zz - p3->zz;
@@ -4127,6 +4383,27 @@ int voronoi::Orient3d_Quick(point *p0, point *p1, point *p2, point *p3)
   cx = p2->xx - p3->xx;
   cy = p2->yy - p3->yy;
   cz = p2->zz - p3->zz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p3, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p0, pB_ixyz, pB_xyz);
+  ax = pB_xyz[0] - pA_xyz[0];
+  ay = pB_xyz[1] - pA_xyz[1];
+  az = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  bx = pB_xyz[0] - pA_xyz[0];
+  by = pB_xyz[1] - pA_xyz[1];
+  bz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  cx = pB_xyz[0] - pA_xyz[0];
+  cy = pB_xyz[1] - pA_xyz[1];
+  cz = pB_xyz[2] - pA_xyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   double x = (ax * (bz * cy - by * cz) + bx * (cz * ay - cy * az) + cx * (az * by - ay * bz));
 
@@ -4153,6 +4430,7 @@ int voronoi::Orient3d(point *p0, point *p1, point *p2, point *p3)
   if(isInfinity(p0) || isInfinity(p1) || isInfinity(p2) || isInfinity(p3))
     return 0;
 
+#ifndef OPTIMIZE_MEMORY_USAGE
   double ax = p0->xx - p3->xx;
   double ay = p0->yy - p3->yy;
   double az = p0->zz - p3->zz;
@@ -4164,6 +4442,28 @@ int voronoi::Orient3d(point *p0, point *p1, point *p2, point *p3)
   double cx = p2->xx - p3->xx;
   double cy = p2->yy - p3->yy;
   double cz = p2->zz - p3->zz;
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+  double ax, ay, az, bx, by, bz, cx, cy, cz;
+  double pA_xyz[3], pB_xyz[3];
+  IntegerMapType pA_ixyz[3], pB_ixyz[3];
+
+  get_integers_for_point(p3, pA_ixyz, pA_xyz);
+
+  get_integers_for_point(p0, pB_ixyz, pB_xyz);
+  ax = pB_xyz[0] - pA_xyz[0];
+  ay = pB_xyz[1] - pA_xyz[1];
+  az = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p1, pB_ixyz, pB_xyz);
+  bx = pB_xyz[0] - pA_xyz[0];
+  by = pB_xyz[1] - pA_xyz[1];
+  bz = pB_xyz[2] - pA_xyz[2];
+
+  get_integers_for_point(p2, pB_ixyz, pB_xyz);
+  cx = pB_xyz[0] - pA_xyz[0];
+  cy = pB_xyz[1] - pA_xyz[1];
+  cz = pB_xyz[2] - pA_xyz[2];
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
   double bzcy = bz * cy;
   double bycz = by * cz;
@@ -4196,10 +4496,37 @@ int voronoi::Orient3d(point *p0, point *p1, point *p2, point *p3)
  *
  *  \return void
  */
+#ifndef OPTIMIZE_MEMORY_USAGE
 void voronoi::set_integers_for_point(tessellation *T, int pp)
 {
   point *p = &T->DP[pp];
   set_integers_for_pointer(p);
 }
+#else  /* #ifndef OPTIMIZE_MEMORY_USAGE */
+/*! \brief Computes the integer coordinates of a Delaunay point when they are needed, instead of storing them in the point.
+ *
+ *  AREPO: inline function in mesh/voronoi/voronoi.h.
+ *
+ *  \param[in] p Point.
+ *  \param[out] ixyz Integer coordinates.
+ *  \param[out] xyz Mapped coordinates.
+ *
+ *  \return void
+ */
+void voronoi::get_integers_for_point(point *p, IntegerMapType ixyz[], double xyz[])
+{
+  xyz[0] = (p->x - CentralOffsetX) * ConversionFac + 1.0;
+  xyz[1] = (p->y - CentralOffsetY) * ConversionFac + 1.0;
+  xyz[2] = (p->z - CentralOffsetZ) * ConversionFac + 1.0;
+
+  ixyz[0] = double_to_voronoiint(xyz[0]);
+  ixyz[1] = double_to_voronoiint(xyz[1]);
+  ixyz[2] = double_to_voronoiint(xyz[2]);
+
+  xyz[0] = mask_voronoi_int(xyz[0]);
+  xyz[1] = mask_voronoi_int(xyz[1]);
+  xyz[2] = mask_voronoi_int(xyz[2]);
+}
+#endif /* #ifndef OPTIMIZE_MEMORY_USAGE #else */
 
 #endif /* #if defined(VORONOI) && !defined(TWODIMS) && !defined(ONEDIMS) */

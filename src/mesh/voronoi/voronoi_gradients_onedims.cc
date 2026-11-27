@@ -31,7 +31,8 @@
  * The functions are members of class voronoi (mesh/mesh.h). The position of a cell is taken from its
  * point in the mesh, where AREPO reads P[i].Pos[0]. compute_divvel() uses the two faces of the cell;
  * AREPO's indices are off by one there and leave the array for the first cell (no effect on the result,
- * because all face areas are 1). Left out: the reflective boundaries.
+ * because all face areas are 1; with ONEDIMS_SPHERICAL the areas differ and AREPO's value is off). Left out: the reflective
+ * boundaries; the boundary branches that AREPO shares between them and ONEDIMS_SPHERICAL are ported for the latter (M11).
  *
  * \par Major modifications and contributions:
  *
@@ -106,6 +107,14 @@ void voronoi::calculate_gradients(void)
           double Value = getValue(i, k);
           double Pos   = Mesh.DP[i].x; /* GADGET-4: the position of the point in the mesh, where AREPO reads P[i].Pos[0] */
 
+#ifdef ONEDIMS_SPHERICAL /* (AREPO: also with REFLECTIVE_X, which is not ported) */
+          if(i == 0 || i == Tp->NumGas - 1)
+            {
+              MySingle *data = (MySingle *)(((char *)(&(SphP[i].Grad))) + grad_elements[k].offset_grad);
+              memset(data, 0, 3 * sizeof(MySingle));
+              continue;
+            }
+#endif /* #ifdef ONEDIMS_SPHERICAL */
           /* if we get here, we have periodic boundary conditions or are not at the boundaries */
           double ValueL, ValueR;
 
@@ -199,14 +208,22 @@ void voronoi::compute_divvel()
 
       if(i == 0)
         {
+#ifdef ONEDIMS_SPHERICAL
+          VelxL = P[i].Vel[0];
+#else  /* #ifdef ONEDIMS_SPHERICAL */
           VelxL = P[Tp->NumGas - 1].Vel[0];
+#endif /* #ifdef ONEDIMS_SPHERICAL #else */
         }
       else
         VelxL = P[i - 1].Vel[0];
 
       if(i == Tp->NumGas - 1)
         {
+#ifdef ONEDIMS_SPHERICAL
+          VelxR = P[i].Vel[0];
+#else  /* #ifdef ONEDIMS_SPHERICAL */
           VelxR = P[0].Vel[0];
+#endif /* #ifdef ONEDIMS_SPHERICAL #else */
         }
       else
         VelxR = P[i + 1].Vel[0];

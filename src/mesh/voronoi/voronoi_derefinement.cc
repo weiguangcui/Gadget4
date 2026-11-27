@@ -145,7 +145,11 @@ static int *first_ngb, *last_ngb, first_free_ngb;
  */
 static struct ngb_data
 {
+#ifdef OPTIMIZE_MEMORY_USAGE
+  MyFloat area;
+#else  /* #ifdef OPTIMIZE_MEMORY_USAGE */
   double area;
+#endif /* #ifdef OPTIMIZE_MEMORY_USAGE #else */
   int index;
   int edge;
   int next_ngb;

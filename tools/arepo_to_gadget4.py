@@ -152,6 +152,8 @@ def conditional_params(opts):
         p |= {"ReferenceGasPartMass", "TargetGasMassFactor", "RefinementCriterion", "DerefinementCriterion"}
     if "REFINEMENT_VOLUME_LIMIT" in o:
         p |= {"MaxVolumeDiff", "MinVolume", "MaxVolume"}
+    if "ONEDIMS_SPHERICAL" in o:
+        p |= {"CoreRadius", "CoreMass"}
     if "ADAPTIVE_HYDRO_SOFTENING" in o:
         p |= {"MinimumComovingHydroSoftening", "AdaptiveHydroSofteningSpacing", "GasSoftFactor"}
     if "TREEPM_NOTIMESPLIT" in o or "PLACEHIGHRESREGION" in o:

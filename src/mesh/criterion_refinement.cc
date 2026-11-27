@@ -32,8 +32,8 @@
  * \par Port to GADGET-4
  *
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/mesh/criterion_refinement.c.
- * The functions are members of class voronoi (mesh/mesh.h). Left out: the branches of AREPO's
- * REFINEMENT_HIGH_RES_GAS option.
+ * The functions are members of class voronoi (mesh/mesh.h). The branches of AREPO's REFINEMENT_HIGH_RES_GAS option are
+ * ported (M11).
  *
  * \par Major modifications and contributions:
  *
@@ -179,8 +179,11 @@ int voronoi::refine_criterion_default(int i)
 {
   particle_data *P        = Tp->P;
 
-  if(can_this_cell_be_split(i) && P[i].getMass() > 2.0 * All.TargetGasMass)
-    return 1;
+#ifdef REFINEMENT_HIGH_RES_GAS
+  if(Tp->SphP[i].AllowRefinement != 0)
+#endif /* #ifdef REFINEMENT_HIGH_RES_GAS */
+    if(can_this_cell_be_split(i) && P[i].getMass() > 2.0 * All.TargetGasMass)
+      return 1;
 
   return 0; /* default is not to refine */
 }
@@ -198,17 +201,20 @@ int voronoi::refine_criterion_jeans_ref(int i)
 {
   particle_data *P        = Tp->P;
 
-  if(can_this_cell_be_split(i))
-    {
-      if(P[i].getMass() > 2.0 * All.TargetGasMass)
-        return 1;
+#ifdef REFINEMENT_HIGH_RES_GAS
+  if(Tp->SphP[i].AllowRefinement != 0)
+#endif /* #ifdef REFINEMENT_HIGH_RES_GAS */
+    if(can_this_cell_be_split(i))
+      {
+        if(P[i].getMass() > 2.0 * All.TargetGasMass)
+          return 1;
 
 #ifdef JEANS_REFINEMENT
-      return jeans_refinement_criteria(i);
+        return jeans_refinement_criteria(i);
 #else  /* #ifdef JEANS_REFINEMENT */
-      return 0;
+        return 0;
 #endif /* #ifdef JEANS_REFINEMENT #else */
-    }
+      }
 
   return 0;
 }

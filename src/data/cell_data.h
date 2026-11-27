@@ -45,14 +45,30 @@
 #include "../data/constants.h"
 #include "../data/dtypes.h"
 
-/* number of scalars that are advected with the mass flux (AREPO: allvars.h). With STARFORMATION, the metallicity of
- * GADGET-4's star-formation model is one of them (registered last, after the passive scalars). */
-#if defined(PASSIVE_SCALARS) && defined(STARFORMATION)
-#define MAXSCALARS (PASSIVE_SCALARS + 1)
-#elif defined(PASSIVE_SCALARS)
-#define MAXSCALARS PASSIVE_SCALARS
-#elif defined(STARFORMATION)
-#define MAXSCALARS 1
+/* number of scalars that are advected with the mass flux (AREPO: allvars.h): the mass of high-resolution gas
+ * (REFINEMENT_HIGH_RES_GAS, registered first, as in AREPO), the passive scalars, and, with STARFORMATION, the metallicity of
+ * GADGET-4's star-formation model (registered last) */
+#if defined(REFINEMENT_HIGH_RES_GAS) || defined(PASSIVE_SCALARS) || defined(STARFORMATION)
+
+#ifdef REFINEMENT_HIGH_RES_GAS
+#define COUNT_REFINE 1
+#else /* #ifdef  REFINEMENT_HIGH_RES_GAS */
+#define COUNT_REFINE 0
+#endif /* #ifdef  REFINEMENT_HIGH_RES_GAS #else */
+
+#ifdef PASSIVE_SCALARS
+#define COUNT_PASSIVE_SCALARS PASSIVE_SCALARS
+#else /* #ifdef PASSIVE_SCALARS */
+#define COUNT_PASSIVE_SCALARS 0
+#endif /* #ifdef PASSIVE_SCALARS #else */
+
+#ifdef STARFORMATION
+#define COUNT_METALLICITY 1
+#else
+#define COUNT_METALLICITY 0
+#endif
+
+#define MAXSCALARS (COUNT_REFINE + COUNT_PASSIVE_SCALARS + COUNT_METALLICITY)
 #endif
 
 #ifdef MAXSCALARS
@@ -71,6 +87,9 @@ extern struct scalar_elements
 
 extern struct scalar_index
 {
+#ifdef REFINEMENT_HIGH_RES_GAS
+  int HighResMass;
+#endif /* #ifdef REFINEMENT_HIGH_RES_GAS */
 #ifdef STARFORMATION
   int Metallicity; /*!< new in GADGET-4: metallicity of GADGET-4's star-formation model */
 #endif
@@ -134,6 +153,11 @@ struct sph_particle_data : public sph_particle_data_hydrocore
 
   MySingle ActiveArea;
 
+#ifdef ONEDIMS_SPHERICAL
+  MyDouble ShellHalfWidth; /*!< new in GADGET-4: half the radial width of the shell of the cell, set with the mesh (AREPO
+                                computes it from the faces of the mesh in get_cell_radius()) */
+#endif
+
 #if defined(OUTPUT_DIVVEL)
   MyFloat DivVel; /*!< divergence of the velocity field */
 #endif
@@ -164,6 +188,12 @@ struct sph_particle_data : public sph_particle_data_hydrocore
 #ifdef REFINEMENT_VOLUME_LIMIT
   MyFloat MinNgbVolume;
 #endif
+
+#if defined(REFINEMENT_HIGH_RES_GAS)
+  MyFloat HighResMass;    /*!< mass of high-resolution gas in the cell (conserved variable of an advected scalar) */
+  MyFloat HighResDensity; /*!< its fraction of the mass of the cell (primitive variable; AREPO's name) */
+  int AllowRefinement;    /*!< 0: the cell is neither refined nor derefined; otherwise 1 + 2 * number of splits since the start */
+#endif /* #if defined(REFINEMENT_HIGH_RES_GAS) */
 
 #ifdef PASSIVE_SCALARS
   MyFloat PScalars[PASSIVE_SCALARS];          /*!< passive scalars per unit mass (primitive variables) */
@@ -225,7 +255,11 @@ struct sph_particle_data : public sph_particle_data_hydrocore
     cellrad = sqrt(Volume / M_PI);
 #else /* #ifdef TWODIMS */
 #ifdef ONEDIMS
+#ifdef ONEDIMS_SPHERICAL
+    cellrad = ShellHalfWidth;
+#else  /* #ifdef ONEDIMS_SPHERICAL */
     cellrad = 0.5 * Volume;
+#endif /* #ifdef ONEDIMS_SPHERICAL #else */
 #else  /* #ifdef ONEDIMS */
     cellrad = pow(Volume * 3.0 / (4.0 * M_PI), 1.0 / 3);
 #endif /* #ifdef ONEDIMS #else */

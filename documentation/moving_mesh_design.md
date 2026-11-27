@@ -862,7 +862,7 @@ footprint. The measured footprint is reported in M4 and M12.
 | 8 | Extra domain decomposition at step 0 (GADGET-4 only): the mesh of that synchronization point is freed before it and built again after it (M3) | GADGET-4's loop; the decomposition reorders the cells | none (mesh of the same points; verified in M3: results equal to AREPO's to round-off) |
 | 9 | The 1D mesh checks that it holds all cells in the order of their positions, and `ONEDIMS` requires `FORCE_EQUAL_TIMESTEPS` (M3) | AREPO assumes this silently; with local timesteps its 1D code would give wrong neighbours | none for AREPO's 1D examples, which all use `FORCE_EQUAL_TIMESTEPS` |
 | 10 | `face_timestep()` returns 0 for a face whose smaller time bin is 0 (M3) | GADGET-4 enters its loop at the second half-step, before any timestep exists | none: the step of length zero changes nothing |
-| 11 | `compute_divvel()` (1D, `OUTPUT_DIVVEL`) uses the two faces of the cell; AREPO's indices are shifted by one and leave the array for the first cell (M3) | out-of-bounds access in AREPO | none (all face areas are 1 in 1D) |
+| 11 | `compute_divvel()` (1D, `OUTPUT_DIVVEL`) uses the two faces of the cell; AREPO's indices are shifted by one and leave the array for the first cell (M3) | out-of-bounds access in AREPO | none (all face areas are 1 in 1D); with `ONEDIMS_SPHERICAL` (M11), whose face areas differ, the diagnostic `DivVel` differs from AREPO's (AREPO's is wrong there) |
 | 12 | The ghost search does its own MPI exchange with movable memory blocks instead of the generic communication pattern (section 6.2, M4) | `generic_comm` holds fixed blocks, in front of which the mesh arrays cannot grow | none (same search; points may be inserted in another order) |
 | 13 | Tree walk of `TREE_BASED_TIMESTEPS`: strictly conservative node-opening test, and node bounds (`MaxCsnd`, fluid velocities) updated before the walk and kept current between tree constructions (section 9, M5) | AREPO's test can skip the cell that sets the timestep; its result then depends on the tree layout and the rank count | timesteps are the exact minimum of AREPO's criterion. Identical to AREPO where AREPO's walk finds the minimum (all tests but one); in `sedov_3d` with a static mesh AREPO's own 4- and 8-rank runs differ by 1e-3, GADGET-4's by 8e-14 |
 | 14 | Periodic image of a neighbour from the connectivity list is determined from the present positions (section 6.3, M5) | GADGET-4's coordinates wrap at any time, AREPO's only at a domain decomposition | none |
@@ -875,6 +875,7 @@ footprint. The measured footprint is reported in M4 and M12.
 | 21 | `PassiveScalars` is read from the initial conditions if present and set to zero otherwise; AREPO requires the field (M9) | GADGET-4's I/O convention for optional fields | none if the field is given |
 | 22 | Open gravity (`GRAVITY_NOT_PERIODIC`): every particle wraps at the faces of the box, also collisionless ones; AREPO lets collisionless particles leave the box (it wraps only gas cells) and enlarges its tree. Not available with `PMGRID`, FMM, comoving integration or a cosmological constant in physical coordinates (GADGET-4 stops for the last in every periodic run; AREPO adds the term with open gravity) (M9) | GADGET-4's integer positions cover exactly the box | particles that reach a face of the box jump to the opposite face, also gravitationally; none in the gate test. AREPO's `galaxy_merger_star_formation_3d` has about 10 per cent of its mass (mostly dark matter halo) outside the box by its end (t = 3), which then differs |
 | 23 | Group finding at an output: no extra domain decomposition before FoF (AREPO's `fof_fof()` makes one); the mesh, the neighbour tree and the connectivity list are freed before FoF and SUBFIND and the mesh is built again after them, without the connectivity list (AREPO keeps the list through its domain decomposition) (M10, section 26.1) | GADGET-4's group finders move the particles between tasks and give them back in their order themselves; the connectivity is dropped at every domain decomposition anyway (item 1) | runs with and without FoF differ by amplified round-off, as AREPO's do (section 26.7) |
+| 24 | `REFINEMENT_HIGH_RES_GAS`: AREPO's uses of the high-resolution gas mass in its own SUBFIND density estimate (low-resolution gas skipped) and in its star formation (stars of low-resolution gas get the softening type of particle type 3) are not ported (M11, section 27.3) | GADGET-4's SUBFIND and star formation are used (decision 9) | none for adiabatic runs; in zoom runs with GADGET-4's SUBFIND, low-resolution gas enters the density estimate |
 
 
 17. Decisions
@@ -940,9 +941,15 @@ Decided by the user on 2026-11-23 for the M10 gates (section 26):
 30. The metallicity of the gas in the snapshot rewritten by the group finding on a snapshot (`RST_FOF`) is set (it was zero,
     an upstream GADGET-4 bug); fixed in both builds.
 
+Decided by the user on 2026-11-24:
+
+31. MHD is ported as a milestone of its own (M11b) after M11, with AREPO's `alfven_wave_1d` and `current_sheet_2d` as gates
+    (compared with AREPO). M11 ports `REFINEMENT_HIGH_RES_GAS`, `ONEDIMS_SPHERICAL` and `OPTIMIZE_MEMORY_USAGE`. This
+    replaces the earlier rule that AREPO's MHD examples are not used as tests.
+
 Still a proposal:
 
-12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15). Not done in M4. (Decision 22: in M11.)
+12. Port AREPO's `OPTIMIZE_MEMORY_USAGE` with the mesh (section 15). Not done in M4. (Decision 22: in M11; done, section 27.2.)
 
 Open, for the user (found in M5 to M7; decided 2026-11-21, decisions 19 to 21):
 
@@ -1825,3 +1832,73 @@ bound particles, not by mass); the mesh and dark-matter-only branches agree at e
   with `OmegaBaryon` equal to `Omega0` it is infinite (GADGET-4's formula assumes dark matter).
 - Converting or rearranging snapshots (`RST_CONVERTSNAP`, `RST_SNPREARRANGE`) writes the derived cell fields (volume,
   gradients, ...) as zeros, as GADGET-4 does for its derived SPH fields; only `RST_FOF` reads them back.
+
+
+27. M11: optional features
+==========================
+
+Scope decided by the user (decisions 22 and 31): `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE` and
+`REFINEMENT_HIGH_RES_GAS`; MHD follows as milestone M11b.
+
+27.1 `ONEDIMS_SPHERICAL`
+------------------------
+
+A spherically symmetric 1D mesh (AREPO: `mesh/voronoi/voronoi_1d_spherical.c`, ported as
+`mesh/voronoi/voronoi_1d_spherical.cc`). The x-coordinate is the radius; cells are shells between the midpoints of their
+neighbours, with face areas 4 pi r^2 and volumes 4/3 pi (r_2^3 - r_1^3). The inner boundary at `CoreRadius` is reflective:
+the mirror point of the innermost cell lies at 2 `CoreRadius` - r_0, and its velocity and vertex velocity are reversed in
+the face states (the `ONEDIMS_SPHERICAL` branches of AREPO's `face_boundary_check()` and `face_boundary_check_vertex()`;
+the first version of the port lacked them, and the inner face let mass in, see 27.4). The outer boundary is the mirror
+point of the outermost cell at 2 `BoxSize` - r_N. Also ported: the geometric source term of the pressure in the radial
+momentum (`apply_spherical_source_terms()`), the term 2 p / (rho r) in the time extrapolation of the face states, zero
+gradients in the boundary cells, no periodic wrap of the radial offset to a face, and the check that keeps the innermost
+point outside `CoreRadius` (`validate_vertex_velocities_1d()`). The self-gravity is AREPO's monopole of the cells plus
+`CoreMass` (`gravity_monopole_1d_spherical()`, AREPO: `gravity/grav_external.c`), called by GADGET-4's gravity driver in
+place of the tree (`sim::gravity()`), without the gravitational constant, which the driver multiplies in; with
+`EVALPOTENTIAL` the driver does not add the tree's self-interaction term to it, so that the potential is AREPO's monopole;
+no Ewald tables are computed (`FORCETEST` and `ALLOW_DIRECT_SUMMATION`, whose direct summation AREPO would use for few
+active cells without the gravitational constant, are refused). New in the port: the half-width of a shell is stored with the faces (`ShellHalfWidth`), because the port's
+cell radius (`get_cell_radius()`, used for the timestep, adaptive softening and FoF) knows only the cell data, while
+AREPO's reads the faces of the mesh; the values are the same. One MPI rank, `FORCE_EQUAL_TIMESTEPS`; `PMGRID`, `FMM` and
+`GRAVITY_NOT_PERIODIC` are refused.
+
+27.2 `OPTIMIZE_MEMORY_USAGE`
+----------------------------
+
+AREPO's option (65 places): the points of the tessellation do not store their mapped coordinates (`xx`, `yy`, `zz`, `ix`,
+`iy`, `iz`); the exact and quick geometric predicates of the 3D mesh compute them with `get_integers_for_point()` when
+they need them (AREPO's 15 branches of `voronoi_3d.c` in the same functions of `voronoi_3d.cc`, matched line by line, and
+`get_integers_for_point()`, an inline function of AREPO's `voronoi.h`), and the mesh construction and the refinement do
+not store them. Faces and circumcentres become `MyFloat`, which is `double`
+with `DOUBLEPRECISION=1`. The point shrinks from 96 to 48 bytes. As in AREPO, the option cannot be used in 2D (AREPO's
+`voronoi_2d.c` reads the stored coordinates; the port refuses the combination).
+
+27.3 `REFINEMENT_HIGH_RES_GAS`
+------------------------------
+
+For zoom simulations: only flagged cells are refined and derefined (AREPO: `criterion_refinement.c`,
+`criterion_derefinement.c`). The flag `AllowRefinement` (read from the initial conditions if present, written to snapshots)
+is set at the start for gas of the initial conditions lighter than 1.2 `ReferenceGasPartMass` (AREPO: `read_ic.c`), and for
+gas made by `GENERATE_GAS_IN_ICS` from dark matter of type 1 (GADGET-4's generation in `init.cc`, which, as AREPO's, moves
+the flags of gas already present with the particles; AREPO copies them upwards, which overwrites flags before they are
+copied if fewer cells are added than present, the port downwards); each split adds 2 to it
+in both cells (a generation counter). The mass of high-resolution gas (`HighResMass`, written as `HighResGasMass`) starts
+as the mass of the flagged cells and is advected with the mass flux as the first passive scalar (AREPO: `scalars.c`); the
+mean mass that defines the target gas mass (with `ReferenceGasPartMass` 0) is taken over the flagged cells. The group
+finding on a snapshot (`RST_FOF`) reads `HighResGasMass` back, because it writes the snapshot again. Not ported:
+the uses of the high-resolution mass in AREPO's SUBFIND and star formation (section 16, item 24).
+
+27.4 Gates
+----------
+
+| test | criterion | result |
+|------|-----------|--------|
+| `polytrope_1d_spherical` (AREPO's example, 256 shells, 1 rank) | AREPO's `check.py` (L1 of density, velocity, energy within r < 0.7 below 1e-3 at every output) | passed, with the same L1 values as AREPO's run (largest 1.3e-4); the two codes agree to 1.5e-13 at all 8 outputs |
+| `OPTIMIZE_MEMORY_USAGE`: `sedov_3d` and `sedov_refine_3d` (8 ranks), `wave_1d` | with and without the option | bitwise identical in GADGET-4; `sedov_3d` also bitwise identical in AREPO with and without it, and GADGET-4 with the option against AREPO with the option as without (L1 below 5e-8 at the end); the array of points shrinks from 0.87 to 0.44 MB |
+| `sedov_highres_3d` (new, 8 ranks): a blast in a box of two resolutions, 16384 light cells (mass m) in the left half and 8192 heavy ones (2 m) in the right half, `ReferenceGasPartMass` m | C1 conservation and volumes to 1e-12; C2 the 8192 heavy cells never split or merged, flags odd, new cells >= 3; C3 total high-resolution mass conserved to 1e-12; C4 against AREPO: cells within 1 per cent, split cells within 5 per cent, high-resolution mass in the heavy cells within 5 per cent (or 1e-3 of the total) | passed in both codes; cells 26329 / 26281 at the end, split cells 3511 / 3410, high-resolution mass in the heavy cells 1.597e-3 / 1.613e-3 |
+| negative control of `sedov_highres_3d` (GADGET-4 without the option) | | all 8192 heavy cells split at once (8376 new cells at t = 0.01 instead of 190) |
+| `sedov_refine_3d` with `REFINEMENT_HIGH_RES_GAS` (all cells flagged) | against the run without the option | bitwise identical; the high-resolution mass equals the cell mass exactly |
+
+The first run of `polytrope_1d_spherical` failed AREPO's checker (L1 1.3e-3 to 1.6e-3): comparing both codes step by step
+showed that only the innermost cell differed after the first step and that AREPO conserved the total mass exactly; the
+missing reflection of the inner mirror point (27.1) had let 1e-7 of mass in per step.

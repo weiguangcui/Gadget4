@@ -154,6 +154,16 @@ void snap_io::init_basic(simparticles *Sp_ptr)
   init_field("PASS", "PassiveScalars", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, PASSIVE_SCALARS, A_SPHP,
              &Sp->SphP[0].PScalars[0], NULL, GAS_ONLY, 0, 0., 0., 0., 0., 0., 0.);
 #endif
+
+#if defined(REFINEMENT_HIGH_RES_GAS)
+  /* as in AREPO (io/io_fields.c): the mass of high-resolution gas is written but not read (it is set at the start, see
+   * sim::init()), except by the group finding on a snapshot, which writes it again (READ_CELLFIELD); the refinement flag is
+   * read if present */
+  init_field("HRGM", "HighResGasMass", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 1, A_SPHP, &Sp->SphP[0].HighResMass, NULL,
+             GAS_ONLY, 1, 0., -1., 0., 1., 0., All.UnitMass_in_g);
+  init_field("REF ", "AllowRefinement", MEM_INT, FILE_INT, READ_IF_PRESENT, 1, A_SPHP, &Sp->SphP[0].AllowRefinement, NULL,
+             GAS_ONLY, 0, 0., 0., 0., 0., 0., 0.);
+#endif /* #if defined(REFINEMENT_HIGH_RES_GAS) */
 #endif /* #ifdef VORONOI */
 
 #ifdef OUTPUT_ACCELERATION

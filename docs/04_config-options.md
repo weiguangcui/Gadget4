@@ -887,6 +887,54 @@ derefinement split and merge them. Requires `VORONOI`.
 
 -------
 
+**ONEDIMS_SPHERICAL**
+
+With `ONEDIMS` and `VORONOI`: the one-dimensional mesh is spherically
+symmetric (AREPO's option of the same name). The x-coordinate of a
+cell is its radius; cells are spherical shells between the midpoints
+of neighbouring cells, with face areas 4 pi r^2, and the geometric
+source term of the pressure is added to the radial momentum. The
+inner boundary is at the radius `CoreRadius`, the outer one at
+`BoxSize`; positions must lie between them. With `SELFGRAVITY`, the
+gravity of the cells is the spherically symmetric monopole of the
+enclosed mass plus `CoreMass` (no tree, no Ewald correction).
+Runs on one MPI rank, needs `FORCE_EQUAL_TIMESTEPS` (as `ONEDIMS`),
+and cannot be combined with `PMGRID`, `FMM`, `GRAVITY_NOT_PERIODIC`,
+`ALLOW_DIRECT_SUMMATION`, `FORCETEST`, refinement or star formation.
+
+-------
+
+**OPTIMIZE_MEMORY_USAGE**
+
+AREPO's option of the same name, for `VORONOI`: the points of the
+Delaunay tessellation do not store their coordinates mapped to the
+integer grid of the exact geometric predicates (48 bytes per point);
+the predicates compute them when they need them. Faces and
+circumcentres would be stored in `MyFloat`, which is `double` with
+`DOUBLEPRECISION=1`, as the mesh requires. The results are the same
+as without the option; the mesh needs less memory and somewhat more
+time. Not available with `TWODIMS` (as in AREPO, whose 2D mesh code
+uses the stored coordinates).
+
+-------
+
+**REFINEMENT_HIGH_RES_GAS**
+
+AREPO's option of the same name, for `VORONOI` with refinement, meant
+for zoom simulations: only cells flagged as high-resolution gas are
+refined and derefined. At the start, gas of the initial conditions is
+flagged if it is lighter than 1.2 times `ReferenceGasPartMass` (or if
+that is zero), and gas made by `GENERATE_GAS_IN_ICS` is flagged if it is
+split off a dark-matter particle of type 1; the mean mass that sets the
+target gas mass is taken over the flagged cells only. The flag
+(`AllowRefinement`, also read from initial conditions if present)
+counts the generations of splits. The mass of high-resolution gas is
+advected with the mass flux as a passive scalar and written as
+`HighResGasMass`. AREPO's uses of this mass in its own star formation
+and SUBFIND are not ported (GADGET-4's modules are used).
+
+-------
+
 **GRAVITY_NOT_PERIODIC**
 
 Gravity with open boundary conditions in the periodic box of the cells
