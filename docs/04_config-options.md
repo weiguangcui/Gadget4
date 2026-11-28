@@ -935,6 +935,54 @@ and SUBFIND are not ported (GADGET-4's modules are used).
 
 -------
 
+**MHD**
+
+Ideal magnetohydrodynamics for cells (AREPO's option of the same name,
+milestone M11b of the port), with the HLLD Riemann solver
+(`RIEMANN_HLLD`, required). Each cell carries a magnetic field (in
+Heaviside-Lorentz units internally; written as `MagneticField` in
+Gaussian code units, i.e. multiplied by sqrt(4 pi), and read from the
+initial conditions in the same units if present, zero otherwise) and its
+divergence (`MagneticFieldDivergence`). The total energy of a cell
+includes the magnetic energy, and the sound speed used for timesteps and
+signal speeds is the fast magnetosonic upper bound. Requires `VORONOI`.
+AREPO's SUBFIND fields of the magnetic field (`SubhaloBfldHalo`,
+`SubhaloBfldDisk`) are not available (GADGET-4's SUBFIND is used).
+
+-------
+
+**MHD_POWELL**
+
+With `MHD`: adds the Powell source terms (proportional to the
+divergence of the magnetic field at the faces) to momentum, energy and
+magnetic field.
+
+-------
+
+**MHD_POWELL_LIMIT_TIMESTEP**
+
+With `MHD`: limits the timestep of a cell so that the Powell source
+terms change the magnetic field by less than about its magnitude (as in
+AREPO).
+
+-------
+
+**MHD_SEEDFIELD**
+
+With `MHD`: at the start from initial conditions, every cell gets a
+uniform magnetic field whose components along the directions selected
+by `MHDSeedDir` each equal `MHDSeedValue` (comoving Gauss; the other
+components are zero); a field in the initial conditions is ignored.
+
+-------
+
+**RIEMANN_HLLD**
+
+The HLLD approximate Riemann solver for MHD (AREPO's option). Requires
+`MHD` and excludes `RIEMANN_HLLC`.
+
+-------
+
 **GRAVITY_NOT_PERIODIC**
 
 Gravity with open boundary conditions in the periodic box of the cells
@@ -977,8 +1025,8 @@ Outputs the volume of each cell.
 Outputs the pressure gradient of each cell. As in AREPO, the gradients
 are computed anew right before a snapshot is written whenever a
 gradient is part of the output (this option, `OUTPUT_DENSITY_GRADIENT`,
-`OUTPUT_DIVVEL` or `OUTPUT_CURLVEL`), so that they belong to the
-state in the snapshot.
+`OUTPUT_DIVVEL`, `OUTPUT_CURLVEL` or `OUTPUT_BFIELD_GRADIENT`), so that
+they belong to the state in the snapshot.
 
 -------
 
@@ -1013,6 +1061,13 @@ the cell is from being round.
 
 Outputs the sound speed of each cell. (Unlike in AREPO, this option
 does not require `TREE_BASED_TIMESTEPS`.)
+
+-------
+
+**OUTPUT_BFIELD_GRADIENT**
+
+With `MHD`: outputs the gradient of the magnetic field of each cell
+(`BfieldGradient`; see `OUTPUT_PRESSURE_GRADIENT`).
 
 -------
 

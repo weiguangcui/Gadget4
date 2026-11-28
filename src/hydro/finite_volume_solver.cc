@@ -92,13 +92,14 @@
  *   happens before any timestep was assigned; AREPO never calls the function in this state.
  * - The states and fluxes of the face (state_face, fluxes, geom) are local variables of
  *   compute_interface_fluxes() instead of global ones.
- * - Left out: the branches of AREPO's MHD, MESHRELAX, GODUNOV_STATS,
- *   ISOTHERM_EQS, RIEMANN_HLLD, VERBOSE and VORONOI_BACKUP_RESTORE_FACE_AREAS options and of the
+ * - Left out: the branches of AREPO's MESHRELAX, GODUNOV_STATS,
+ *   ISOTHERM_EQS, VERBOSE and VORONOI_BACKUP_RESTORE_FACE_AREAS options and of the
  *   reflective and inflow/outflow boundaries (REFLECTIVE_X/Y/Z), together with the functions that only
  *   these use (solve_advection, face_clear_fluxes, face_add_fluxes_advection), and
  *   face_add_extrapolation_with_check(), which AREPO does not call. The branches of ONEDIMS_SPHERICAL are ported (M11),
  *   with apply_spherical_source_terms() and, of face_boundary_check() and face_boundary_check_vertex(), only their
- *   branches of ONEDIMS_SPHERICAL.
+ *   branches of ONEDIMS_SPHERICAL. The branches of MHD, MHD_POWELL and RIEMANN_HLLD are ported (M11b), except the sums of
+ *   the Powell source terms (All.Powell_Momentum etc.), which AREPO only prints with VERBOSE.
  *
  * \par Major modifications and contributions:
  *
@@ -137,6 +138,9 @@ static struct flux_list_data
 {
   int task, index;
   double dM, dP[3];
+#ifdef MHD
+  double dB[3];
+#endif /* #ifdef MHD */
 
   double dEnergy;
 #ifdef MAXSCALARS
@@ -162,6 +166,9 @@ void voronoi::compute_interface_fluxes(tessellation *T)
   double count = 0, count_reduced = 0, tot_count, tot_count_reduced;
   double face_dt, hubble_a, atime;
   struct fvs_stat stat;
+#ifdef MHD
+  double sqrtatime;
+#endif /* #ifdef MHD */
 
   if(Tp->TotNumGas == 0)
     return;
@@ -216,6 +223,9 @@ void voronoi::compute_interface_fluxes(tessellation *T)
 
       /* calculate timestep of the face */
       face_dt = face_timestep(&state_center_L, &state_center_R, &hubble_a, &atime);
+#ifdef MHD
+      sqrtatime = sqrt(atime);
+#endif /* #ifdef MHD */
 
       if(!(face_dt > 0))
         continue;
@@ -261,7 +271,7 @@ void voronoi::compute_interface_fluxes(tessellation *T)
       vel_face[2] = 0;
 #endif /* #if defined(VORONOI_STATIC_MESH) */
 
-#if defined(RIEMANN_HLLC)
+#if defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD)
       double vel_face_turned[3];
       /* for these riemann solvers, the riemann problem is not solved in the
        * restframe of the face, instead the mesh motion is accounted for via
@@ -272,7 +282,7 @@ void voronoi::compute_interface_fluxes(tessellation *T)
       vel_face_turned[0] = vel_face[0] * geom.nx + vel_face[1] * geom.ny + vel_face[2] * geom.nz;
       vel_face_turned[1] = vel_face[0] * geom.mx + vel_face[1] * geom.my + vel_face[2] * geom.mz;
       vel_face_turned[2] = vel_face[0] * geom.px + vel_face[1] * geom.py + vel_face[2] * geom.pz;
-#endif /* #if defined(RIEMANN_HLLC) */
+#endif /* #if defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD) */
 
       state_convert_to_local_frame(&state_center_L, vel_face, hubble_a, atime);
       state_convert_to_local_frame(&state_center_R, vel_face, hubble_a, atime);
@@ -290,6 +300,18 @@ void voronoi::compute_interface_fluxes(tessellation *T)
       face_add_extrapolations(&state_L, &delta_time_L, &delta_space_L, &stat);
       face_add_extrapolations(&state_R, &delta_time_R, &delta_space_R, &stat);
 
+#ifdef MHD
+      if(All.ComovingIntegrationOn)
+        {
+          state_L.Bx /= sqrtatime;
+          state_L.By /= sqrtatime;
+          state_L.Bz /= sqrtatime;
+
+          state_R.Bx /= sqrtatime;
+          state_R.By /= sqrtatime;
+          state_R.Bz /= sqrtatime;
+        }
+#endif /* #ifdef MHD */
 
       /* check for crazy values */
       if(state_L.press < 0 || state_R.press < 0 || state_L.rho < 0 || state_R.rho < 0)
@@ -303,6 +325,12 @@ void voronoi::compute_interface_fluxes(tessellation *T)
       /* mirror velocity in case of reflecting boundaries */
       face_boundary_check(&T->DP[VF[i].p1], &state_L.velx, &state_L.vely, &state_L.velz);
       face_boundary_check(&T->DP[VF[i].p2], &state_R.velx, &state_R.vely, &state_R.velz);
+
+#ifdef MHD
+      /* mirror magnetic field in case of reflecting boundaries */
+      face_boundary_check(&T->DP[VF[i].p1], &state_L.Bx, &state_L.By, &state_L.Bz);
+      face_boundary_check(&T->DP[VF[i].p2], &state_R.Bx, &state_R.By, &state_R.Bz);
+#endif /* #ifdef MHD */
 #endif /* #ifdef ONEDIMS_SPHERICAL */
 
       /* turn the velocities to get velx perpendicular and vely and velz in the plane of the face */
@@ -316,7 +344,11 @@ void voronoi::compute_interface_fluxes(tessellation *T)
 #ifdef RIEMANN_HLLC
       press = godunov_flux_3d_hllc(&state_L, &state_R, &state_face, &fluxes);
 #else /* #ifdef RIEMANN_HLLC */
+#ifdef RIEMANN_HLLD
+      press = godunov_flux_3d_hlld(&state_L, &state_R, vel_face_turned, &state_face, &fluxes);
+#else  /* #ifdef RIEMANN_HLLD */
       press = godunov_flux_3d(&state_L, &state_R, &state_face); /* exact ideal gas solver */
+#endif /* #ifdef RIEMANN_HLLD #else */
 #endif /* #ifdef RIEMANN_HLLC #else */
 
       if(press < 0)
@@ -333,7 +365,7 @@ void voronoi::compute_interface_fluxes(tessellation *T)
       state_face.velz += vel_face[2];
 
 
-#if defined(RIEMANN_HLLC)
+#if defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD)
       /* for non-exact Riemann solver, fluxes are already computed in the local frame, so convert to lab frame and turn momentum fluxes
        * to the lab orientation  */
       flux_convert_to_lab_frame(&state_L, &state_R, vel_face_turned, &fluxes);
@@ -347,7 +379,7 @@ void voronoi::compute_interface_fluxes(tessellation *T)
 
       face_get_fluxes(&state_L, &state_R, &state_face, &fluxes, &geom, vel_face);
 
-#endif /* #if defined(RIEMANN_HLLC)  #else */
+#endif /* #if defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD)  #else */
 
       /* set the face states and fluxes of those quantities that are passively advected */
       face_set_scalar_states_and_fluxes(&state_L, &state_R, &state_face, &fluxes);
@@ -361,6 +393,14 @@ void voronoi::compute_interface_fluxes(tessellation *T)
           fluxes.momentum[1] *= atime;
           fluxes.momentum[2] *= atime;
           fluxes.energy *= atime * atime;
+#ifdef MHD
+          fluxes.B[0] *= sqrtatime;
+          fluxes.B[1] *= sqrtatime;
+          fluxes.B[2] *= sqrtatime;
+#ifdef MHD_POWELL
+          state_face.Bx *= sqrtatime;
+#endif /* #ifdef MHD_POWELL */
+#endif /* #ifdef MHD */
         }
 
 
@@ -384,6 +424,9 @@ void voronoi::compute_interface_fluxes(tessellation *T)
 
           fac *= 0.5;
 
+#if defined(MHD_POWELL)
+          struct state *state_center, *delta_time;
+#endif /* #if defined(MHD_POWELL) */
           for(k = 0; k < 2; k++)
             {
               if(k == 0)
@@ -391,12 +434,20 @@ void voronoi::compute_interface_fluxes(tessellation *T)
                   q   = VF[i].p1;
                   p   = DP[q].index;
                   dir = -fac;
+#if defined(MHD_POWELL)
+                  state_center = &state_center_L;
+                  delta_time   = &delta_time_L;
+#endif /* #if defined(MHD_POWELL) */
                 }
               else
                 {
                   q   = VF[i].p2;
                   p   = DP[q].index;
                   dir = +fac;
+#if defined(MHD_POWELL)
+                  state_center = &state_center_R;
+                  delta_time   = &delta_time_R;
+#endif /* #if defined(MHD_POWELL) */
                 }
 
               if(DP[q].task == D->ThisTask)
@@ -413,6 +464,38 @@ void voronoi::compute_interface_fluxes(tessellation *T)
                   SphP[p].Momentum[0] += dir * fluxes.momentum[0];
                   SphP[p].Momentum[1] += dir * fluxes.momentum[1];
                   SphP[p].Momentum[2] += dir * fluxes.momentum[2];
+
+#ifdef MHD
+                  SphP[p].BConserved[0] += dir * fluxes.B[0];
+                  SphP[p].BConserved[1] += dir * fluxes.B[1];
+                  SphP[p].BConserved[2] += dir * fluxes.B[2];
+#if defined(MHD_POWELL)
+                  double Velx = state_center->velx + delta_time->velx + vel_face[0];
+                  double Vely = state_center->vely + delta_time->vely + vel_face[1];
+                  double Velz = state_center->velz + delta_time->velz + vel_face[2];
+
+                  if(All.ComovingIntegrationOn)
+                    {
+                      Velx += atime * hubble_a * state_center->dx;
+                      Vely += atime * hubble_a * state_center->dy;
+                      Velz += atime * hubble_a * state_center->dz;
+                    }
+
+                  double Bx = state_center->Bx + delta_time->Bx;
+                  double By = state_center->By + delta_time->By;
+                  double Bz = state_center->Bz + delta_time->Bz;
+
+                  SphP[p].BConserved[0] += dir * Velx * state_face.Bx;
+                  SphP[p].BConserved[1] += dir * Vely * state_face.Bx;
+                  SphP[p].BConserved[2] += dir * Velz * state_face.Bx;
+
+                  SphP[p].Momentum[0] += dir * Bx * state_face.Bx;
+                  SphP[p].Momentum[1] += dir * By * state_face.Bx;
+                  SphP[p].Momentum[2] += dir * Bz * state_face.Bx;
+
+                  SphP[p].Energy += dir * (Bx * Velx + By * Vely + Bz * Velz) * state_face.Bx * atime;
+#endif /* #if defined(MHD_POWELL) */
+#endif /* #ifdef MHD */
 
 #ifdef MAXSCALARS
                   for(int m = 0; m < N_Scalar; m++)
@@ -449,6 +532,38 @@ void voronoi::compute_interface_fluxes(tessellation *T)
                   FluxList[Nflux].dP[2] = dir * fluxes.momentum[2];
 
                   FluxList[Nflux].dEnergy = dir * fluxes.energy;
+
+#ifdef MHD
+                  FluxList[Nflux].dB[0] = dir * fluxes.B[0];
+                  FluxList[Nflux].dB[1] = dir * fluxes.B[1];
+                  FluxList[Nflux].dB[2] = dir * fluxes.B[2];
+#if defined(MHD_POWELL)
+                  double Velx = state_center->velx + delta_time->velx + vel_face[0];
+                  double Vely = state_center->vely + delta_time->vely + vel_face[1];
+                  double Velz = state_center->velz + delta_time->velz + vel_face[2];
+
+                  if(All.ComovingIntegrationOn)
+                    {
+                      Velx += atime * hubble_a * state_center->dx;
+                      Vely += atime * hubble_a * state_center->dy;
+                      Velz += atime * hubble_a * state_center->dz;
+                    }
+
+                  double Bx = state_center->Bx + delta_time->Bx;
+                  double By = state_center->By + delta_time->By;
+                  double Bz = state_center->Bz + delta_time->Bz;
+
+                  FluxList[Nflux].dB[0] += dir * Velx * state_face.Bx;
+                  FluxList[Nflux].dB[1] += dir * Vely * state_face.Bx;
+                  FluxList[Nflux].dB[2] += dir * Velz * state_face.Bx;
+
+                  FluxList[Nflux].dP[0] += dir * Bx * state_face.Bx;
+                  FluxList[Nflux].dP[1] += dir * By * state_face.Bx;
+                  FluxList[Nflux].dP[2] += dir * Bz * state_face.Bx;
+
+                  FluxList[Nflux].dEnergy += dir * (Bx * Velx + By * Vely + Bz * Velz) * state_face.Bx * atime;
+#endif /* #if defined(MHD_POWELL) */
+#endif /* #ifdef MHD */
 
 #ifdef MAXSCALARS
                   for(int m = 0; m < N_Scalar; m++)
@@ -579,6 +694,15 @@ int voronoi::face_get_state(tessellation *T, int p, int i, struct state *st)
 
       st->volume = SphP[particle].Volume;
 
+#ifdef MHD
+      st->Bx = SphP[particle].B[0];
+      st->By = SphP[particle].B[1];
+      st->Bz = SphP[particle].B[2];
+#ifdef MHD_POWELL
+      st->divB = SphP[particle].DivB;
+#endif /* #ifdef MHD_POWELL */
+#endif /* #ifdef MHD */
+
 #ifdef MAXSCALARS
       for(int j = 0; j < N_Scalar; j++)
         st->scalars[j] = *(MyFloat *)(((char *)(&SphP[particle])) + scalar_elements[j].offset);
@@ -611,6 +735,15 @@ int voronoi::face_get_state(tessellation *T, int p, int i, struct state *st)
       st->timeBin = PrimExch[particle].TimeBinHydro; /* This is the hydro timestep */
 
       st->volume = PrimExch[particle].Volume;
+
+#ifdef MHD
+      st->Bx = PrimExch[particle].B[0];
+      st->By = PrimExch[particle].B[1];
+      st->Bz = PrimExch[particle].B[2];
+#ifdef MHD_POWELL
+      st->divB = PrimExch[particle].DivB;
+#endif /* #ifdef MHD_POWELL */
+#endif /* #ifdef MHD */
 
 #ifdef MAXSCALARS
       for(int j = 0; j < N_Scalar; j++)
@@ -728,9 +861,13 @@ double voronoi::face_timestep(struct state *state_L, struct state *state_R, doub
     timeBin = state_R->timeBin;
 
   /* GADGET-4: a cell in time bin 0 has a timestep of zero length. This occurs in the first pass of the main
-   * loop, which closes a step that does not exist. In AREPO this function is never reached with time bin 0. */
+   * loop, which closes a step that does not exist. In AREPO this function is never reached with time bin 0.
+   * (The outputs are set, because the caller computes sqrt(atime) with MHD before it skips the face.) */
   if(timeBin == 0)
-    return 0;
+    {
+      *atime = *hubble_a = 1.0;
+      return 0;
+    }
 
   /* compute the half-step prediction times */
   state_L->dt_half = (All.Ti_Current + (((integertime)1) << (timeBin - 1)) - ti_begin_L) * All.Timebase_interval;
@@ -843,6 +980,32 @@ void voronoi::face_do_time_extrapolation(struct state *delta, struct state *st, 
   delta->velx += dt_half * 2. * st->press / (st->rho * st->radius);
 #endif /* #ifdef ONEDIMS_SPHERICAL */
 
+#ifdef MHD
+  delta->velx +=
+      -dt_half * (1.0 / st->rho *
+                  (st->By * grad->dB[1][0] + st->Bz * grad->dB[2][0] - st->By * grad->dB[0][1] - st->Bz * grad->dB[0][2]) / atime);
+
+  delta->vely +=
+      -dt_half * (1.0 / st->rho *
+                  (st->Bx * grad->dB[0][1] + st->Bz * grad->dB[2][1] - st->Bx * grad->dB[1][0] - st->Bz * grad->dB[1][2]) / atime);
+
+  delta->velz +=
+      -dt_half * (1.0 / st->rho *
+                  (st->Bx * grad->dB[0][2] + st->By * grad->dB[1][2] - st->Bx * grad->dB[2][0] - st->By * grad->dB[2][1]) / atime);
+
+  delta->Bx =
+      -dt_half * (-st->velx * grad->dB[1][1] - grad->dvel[0][1] * st->By + st->vely * grad->dB[0][1] + grad->dvel[1][1] * st->Bx +
+                  st->velz * grad->dB[0][2] + grad->dvel[2][2] * st->Bx - st->velx * grad->dB[2][2] - grad->dvel[0][2] * st->Bz);
+
+  delta->By =
+      -dt_half * (+st->velx * grad->dB[1][0] + grad->dvel[0][0] * st->By - st->vely * grad->dB[0][0] - grad->dvel[1][0] * st->Bx -
+                  st->vely * grad->dB[2][2] - grad->dvel[1][2] * st->Bz + st->velz * grad->dB[1][2] + grad->dvel[2][2] * st->By);
+
+  delta->Bz =
+      -dt_half * (-st->velz * grad->dB[0][0] - grad->dvel[2][0] * st->Bx + st->velx * grad->dB[2][0] + grad->dvel[0][0] * st->Bz +
+                  st->vely * grad->dB[2][1] + grad->dvel[1][1] * st->Bz - st->velz * grad->dB[1][1] - grad->dvel[2][1] * st->By);
+#endif /* #ifdef MHD */
+
 #if defined(MAXSCALARS)
   int k;
   for(k = 0; k < N_Scalar; k++)
@@ -886,6 +1049,12 @@ void voronoi::face_do_spatial_extrapolation(struct state *delta, struct state *s
   face_do_spatial_extrapolation_single_quantity(&delta->velz, st->velz, st_other->velz, grad->dvel[2], dx, r);
 
   face_do_spatial_extrapolation_single_quantity(&delta->press, st->press, st_other->press, grad->dpress, dx, r);
+
+#ifdef MHD
+  face_do_spatial_extrapolation_single_quantity(&delta->Bx, st->Bx, st_other->Bx, grad->dB[0], dx, r);
+  face_do_spatial_extrapolation_single_quantity(&delta->By, st->By, st_other->By, grad->dB[1], dx, r);
+  face_do_spatial_extrapolation_single_quantity(&delta->Bz, st->Bz, st_other->Bz, grad->dB[2], dx, r);
+#endif /* #ifdef MHD */
 
 #ifdef MAXSCALARS
   int k;
@@ -962,6 +1131,15 @@ void voronoi::face_add_extrapolation(struct state *st_face, struct state *delta,
   st_face->velz += delta->velz;
   st_face->press += delta->press;
 
+#ifdef MHD
+#ifndef ONEDIMS
+  /* in one dimension, Bx has to be constant! */
+  st_face->Bx += delta->Bx;
+#endif /* #ifndef ONEDIMS */
+  st_face->By += delta->By;
+  st_face->Bz += delta->Bz;
+#endif /* #ifdef MHD */
+
 #ifdef MAXSCALARS
   int k;
   for(k = 0; k < N_Scalar; k++)
@@ -988,6 +1166,17 @@ void voronoi::face_turn_velocities(struct state *st, struct geometry *geom)
   st->vely = velx * geom->mx + vely * geom->my + velz * geom->mz;
   st->velz = velx * geom->px + vely * geom->py + velz * geom->pz;
 
+#ifdef MHD
+  double Bx, By, Bz;
+
+  Bx = st->Bx;
+  By = st->By;
+  Bz = st->Bz;
+
+  st->Bx = Bx * geom->nx + By * geom->ny + Bz * geom->nz;
+  st->By = Bx * geom->mx + By * geom->my + Bz * geom->mz;
+  st->Bz = Bx * geom->px + By * geom->py + Bz * geom->pz;
+#endif /* #ifdef MHD */
 }
 
 /*! \brief Rotates velocities backwards.
@@ -1058,7 +1247,7 @@ void voronoi::face_set_scalar_states_and_fluxes(struct state *st_L, struct state
 #endif /* #if defined(MAXSCALARS) */
 }
 
-#if defined(RIEMANN_HLLC)
+#if defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD)
 /*! \brief Converts flux from face frame to simulation box frame.
  *
  *  \param[in] st_L Left hand side state.
@@ -1081,8 +1270,16 @@ void voronoi::flux_convert_to_lab_frame(struct state *st_L, struct state *st_R, 
   flux->energy += momx * vel_face[0] + momy * vel_face[1] + momz * vel_face[2] +
                   0.5 * flux->mass * (vel_face[0] * vel_face[0] + vel_face[1] * vel_face[1] + vel_face[2] * vel_face[2]);
 
+#ifdef MHD
+  double Bx;
+  Bx = 0.5 * (st_L->Bx + st_R->Bx);
+
+  flux->B[0] -= vel_face[0] * Bx;
+  flux->B[1] -= vel_face[1] * Bx;
+  flux->B[2] -= vel_face[2] * Bx;
+#endif /* #ifdef MHD */
 }
-#endif /* #if defined(RIEMANN_HLLC) */
+#endif /* #if defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD) */
 
 /*! \brief Rotates momenum flux and magnetic flux vector.
  *
@@ -1104,6 +1301,15 @@ void voronoi::face_turn_momentum_flux(struct fluxes *flux, struct geometry *geom
   flux->momentum[1] = momx * geom->ny + momy * geom->my + momz * geom->py;
   flux->momentum[2] = momx * geom->nz + momy * geom->mz + momz * geom->pz;
 
+#ifdef MHD
+  double Bx = flux->B[0];
+  double By = flux->B[1];
+  double Bz = flux->B[2];
+
+  flux->B[0] = Bx * geom->nx + By * geom->mx + Bz * geom->px;
+  flux->B[1] = Bx * geom->ny + By * geom->my + Bz * geom->py;
+  flux->B[2] = Bx * geom->nz + By * geom->mz + Bz * geom->pz;
+#endif /* #ifdef MHD */
 }
 
 /*! \brief Calculates the flux from face states.
@@ -1282,6 +1488,11 @@ void voronoi::apply_flux_list(void)
       SphP[p].Momentum[0] += FluxListGet[i].dP[0];
       SphP[p].Momentum[1] += FluxListGet[i].dP[1];
       SphP[p].Momentum[2] += FluxListGet[i].dP[2];
+#ifdef MHD
+      SphP[p].BConserved[0] += FluxListGet[i].dB[0];
+      SphP[p].BConserved[1] += FluxListGet[i].dB[1];
+      SphP[p].BConserved[2] += FluxListGet[i].dB[2];
+#endif /* #ifdef MHD */
 
 #ifdef MAXSCALARS
       for(int k = 0; k < N_Scalar; k++)

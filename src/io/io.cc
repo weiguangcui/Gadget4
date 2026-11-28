@@ -1472,7 +1472,12 @@ void IO_Def::read_file(const char *fname, int filenr, int readTask, int lastTask
     {
       if((IO_Fields[blocknr].read_flag != SKIP_ON_READ &&
           !(file_format == FILEFORMAT_LEGACY1 && All.RestartFlag == RST_BEGIN && type_of_file == FILE_IS_SNAPSHOT &&
-            blocknr > 4) /* this second conditions allows short legacy ICs to be read in */
+            blocknr > 4
+#if defined(VORONOI) && defined(MHD) && !defined(MHD_SEEDFIELD)
+            /* as AREPO (io/io.c): the magnetic field is also read from short legacy initial conditions, after the energy */
+            && strncmp(IO_Fields[blocknr].label, "BFLD", 4) != 0
+#endif
+            ) /* this second conditions allows short legacy ICs to be read in */
           ) ||
          IO_Fields[blocknr].type_in_memory == MEM_MY_FILEOFFSET)
         {

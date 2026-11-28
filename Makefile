@@ -410,8 +410,8 @@ OBJS    += mesh/mesh.o mesh/set_vertex_velocities.o mesh/timestep_treebased.o \
            mesh/voronoi/voronoi_2d.o mesh/voronoi/voronoi_3d.o mesh/voronoi/mpz_extension.o \
            mesh/voronoi/voronoi_ghost_search.o mesh/voronoi/voronoi_dynamic_update.o \
            mesh/voronoi/voronoi_check.o mesh/voronoi/voronoi_gradients_lsf.o \
-           hydro/finite_volume_solver.o hydro/gradients.o hydro/riemann.o hydro/riemann_hllc.o \
-           hydro/update_primitive_variables.o hydro/scalars.o
+           hydro/finite_volume_solver.o hydro/gradients.o hydro/riemann.o hydro/riemann_hllc.o hydro/riemann_hlld.o \
+           hydro/update_primitive_variables.o hydro/scalars.o hydro/mhd.o
 INCL    += data/cell_data.h mesh/mesh.h mesh/voronoi/voronoi.h
 endif
 

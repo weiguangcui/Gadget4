@@ -13,7 +13,7 @@ mapping of AREPO's files and variables to GADGET-4, and all
 intentional deviations from AREPO are described in
 `documentation/moving_mesh_design.md`.
 
-**Status (milestones M4 to M11).** The finite-volume solver (exact and
+**Status (milestones M4 to M11b).** The finite-volume solver (exact and
 HLLC Riemann solvers, slope-limited linear reconstruction, the two flux
 half-steps per step of Pakmor et al. 2016, motion and regularization
 of the mesh), the construction of the mesh in 1D, 2D and 3D on any
@@ -24,9 +24,10 @@ tested against AREPO. GADGET-4's cooling and star formation act on
 cells as on SPH particles. GADGET-4's analysis modules (FoF, SUBFIND,
 merger trees, light-cones) work with cells. AREPO's spherically
 symmetric 1D mesh (`ONEDIMS_SPHERICAL`), its memory option
-`OPTIMIZE_MEMORY_USAGE` and its refinement restricted to
-high-resolution gas (`REFINEMENT_HIGH_RES_GAS`) are ported; MHD is not
-yet.
+`OPTIMIZE_MEMORY_USAGE`, its refinement restricted to
+high-resolution gas (`REFINEMENT_HIGH_RES_GAS`) and its ideal
+magnetohydrodynamics (`MHD`, with the HLLD Riemann solver and Powell
+cleaning) are ported.
 
 
 Usage                                                      {#mm_usage}
@@ -63,6 +64,15 @@ model is carried with the gas like a passive scalar.
 (field `PassiveScalars` in initial conditions and snapshots), which are
 exchanged with the mass flux and split and merged with the cells.
 
+**Magnetohydrodynamics.** `MHD` with `RIEMANN_HLLD` (and usually
+`MHD_POWELL`, as in AREPO's examples) evolves a magnetic field in every
+cell. Initial conditions give it as `MagneticField` in Gaussian code
+units (AREPO's convention; internally the field is stored without the
+factor sqrt(4 pi)); `MHD_SEEDFIELD` sets a uniform field at the start
+instead. Snapshots contain `MagneticField` and
+`MagneticFieldDivergence` (and `BfieldGradient` with
+`OUTPUT_BFIELD_GRADIENT`).
+
 **Writing baryon models for both methods.** A model that reads and
 changes gas only through the functions of `src/hydro/gas_access.h`
 (specific internal energy, density, pressure, sound speed, size,
@@ -92,7 +102,7 @@ rounds a requested output time to the nearest multiple of the largest
 power-of-two step not larger than `MaxSizeTimestep`, while AREPO
 writes at the first synchronization point after it.
 
-Fourteen examples are included: `examples/wave_1d` (AREPO's sound-wave
+Twenty-one examples are included: `examples/wave_1d` (AREPO's sound-wave
 test), `examples/shocktube_double_1d` (a periodic double shock tube
 that replaces AREPO's `shocktube_1d`, whose inflow/outflow boundaries
 are not ported), `examples/yee_2d` and `examples/gresho_2d` (AREPO's
@@ -108,8 +118,10 @@ version for comparison), `examples/evrard_open_3d` (open gravity
 in the periodic box of the cells), and `examples/cosmo_box_adiabatic_3d`
 (FoF and SUBFIND), `examples/lightcone_3d` (light-cones),
 `examples/mergertree_box_3d` (merger trees),
-`examples/polytrope_1d_spherical` (spherically symmetric 1D mesh) and
-`examples/sedov_highres_3d` (refinement of high-resolution gas only).
+`examples/polytrope_1d_spherical` (spherically symmetric 1D mesh),
+`examples/sedov_highres_3d` (refinement of high-resolution gas only),
+and `examples/alfven_wave_1d` and `examples/current_sheet_2d` (AREPO's
+MHD examples).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 
@@ -241,6 +253,15 @@ only the cells of the high-resolution half are refined and derefined;
 the number of cells and the high-resolution gas that flows into the
 low-resolution half agree with AREPO to a few per cent.
 
+**Magnetohydrodynamics.** AREPO's Alfvén wave (`alfven_wave_1d`) passes
+AREPO's checker with AREPO's errors; the two codes agree to round-off
+(1e-20 in the wave amplitude of 1e-6). AREPO's current sheet
+(`current_sheet_2d`) passes AREPO's checker; this problem amplifies
+round-off so strongly that AREPO's own runs on 4 and 8 ranks differ by
+20 per cent at the end, and GADGET-4 stays within that scatter (in the
+first 0.2 time units the codes agree to round-off). With 256^2 cells
+GADGET-4 needs about 1.5 times AREPO's run time.
+
 AREPO shifts the whole box by a random vector at every domain
 decomposition when self-gravity is on, and then writes a wrong
 `CenterOfMass` field; it is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` for
@@ -278,6 +299,9 @@ Limitations                                                {#mm_limits}
   comoving integration or a cosmological constant in physical
   coordinates; particles wrap at the faces of the box).
 - `ISOTHERM_EQS` is not available yet.
+- MHD: AREPO's magnetic-field properties of subhaloes are not available
+  (GADGET-4's SUBFIND is used); with `ONEDIMS_SPHERICAL`, as in AREPO,
+  the magnetic field has no geometric source terms.
 - The search for the neighbours of a cell across a periodic boundary
   takes the nearest image; the box must therefore be at least a few
   cells wide in every dimension.

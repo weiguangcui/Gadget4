@@ -291,6 +291,30 @@ class snap_io : public IO_Def
       }
   }
 
+#if defined(VORONOI) && defined(MHD)
+  /* magnetic field (AREPO: io_func_bfield() in io/io_fields.c): written in Gaussian units (code units), while the field of the
+   * cells is in Heaviside-Lorentz units (a factor sqrt(4 pi)) */
+  static void io_func_bfield(IO_Def *ptr, int particle, int components, void *buffer, int mode)
+  {
+    snap_io *thisobj = (snap_io *)ptr;
+
+    if(mode == 0)
+      {
+        /* writing: convert from Heavyside-Lorentz to Gauss */
+        MyFloat *out_buffer = (MyFloat *)buffer;
+        for(int k = 0; k < 3; k++)
+          out_buffer[k] = thisobj->Sp->SphP[particle].B[k] * sqrt(4. * M_PI);
+      }
+    else
+      {
+        /* reading: convert from Gauss to Heavyside-Lorentz */
+        MyFloat *in_buffer = (MyFloat *)buffer;
+        for(int k = 0; k < 3; k++)
+          thisobj->Sp->SphP[particle].B[k] = in_buffer[k] / sqrt(4. * M_PI);
+      }
+  }
+#endif
+
 #ifdef STARFORMATION
   static void io_func_sfr(IO_Def *ptr, int particle, int components, void *buffer, int mode)
   {

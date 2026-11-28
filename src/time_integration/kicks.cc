@@ -557,6 +557,11 @@ void sim::do_hydro_step_first_half(void)
 #ifdef VORONOI
   /* First half-step of the finite-volume scheme, on the mesh that was constructed at this synchronization
    * point. The sequence is that of AREPO's run(). */
+#ifdef MHD
+  /* AREPO: do_second_order_source_terms_first_half() */
+  NgbTree.do_mhd_source_terms_first_half();
+#endif
+
   NgbTree.exchange_primitive_variables();
 
   /* reconstruct gradients for every cell */
@@ -595,6 +600,11 @@ void sim::do_hydro_step_second_half(void)
   NgbTree.compute_interface_fluxes(&NgbTree.Mesh);
 
   NgbTree.update_primitive_variables();
+
+#ifdef MHD
+  /* AREPO: do_second_order_source_terms_second_half(), before the closing gravity half-step */
+  NgbTree.do_mhd_source_terms_second_half();
+#endif
 #else
   /* now we can calculate the hydro forces */
   hydro_force(SECOND_HALF_STEP); /* computes hydrodynamical accelerations and change rate of entropy,

@@ -44,8 +44,8 @@
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/mesh/voronoi/voronoi_gradients_lsf.c.
  * The functions are members of class voronoi (mesh/mesh.h). Positions of mesh-generating points are
  * converted from GADGET-4's integer coordinates. Left out: the reflective boundaries and the branches of
- * AREPO's MHD and DOUBLE_STENCIL options. (The gradients of the passive scalars need no code of their own here:
- * they are entries of the gradient table, hydro/gradients.cc.)
+ * AREPO's DOUBLE_STENCIL option. (The gradients of the passive scalars need no code of their own here:
+ * they are entries of the gradient table, hydro/gradients.cc.) The branches of MHD are ported (M11b).
  *
  * \par Major modifications and contributions:
  *
@@ -379,6 +379,19 @@ void voronoi::calculate_gradients(void)
   Mem.myfree(Value);
   Mem.myfree(mdata);
 
+#ifdef MHD
+  for(int idx = 0; idx < Tp->TimeBinsHydro.NActiveParticles; idx++)
+    {
+      int i = Tp->TimeBinsHydro.ActiveParticleList[idx];
+      if(i < 0)
+        continue;
+
+      SphP[i].CurlB[0] = SphP[i].Grad.dB[2][1] - SphP[i].Grad.dB[1][2];
+      SphP[i].CurlB[1] = SphP[i].Grad.dB[0][2] - SphP[i].Grad.dB[2][0];
+      SphP[i].CurlB[2] = SphP[i].Grad.dB[1][0] - SphP[i].Grad.dB[0][1];
+    }
+#endif /* #ifdef MHD */
+
   limit_gradients();
 
 #if defined(REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED) || defined(OUTPUT_CURLVEL)
@@ -399,14 +412,14 @@ void voronoi::calculate_gradients(void)
   Mem.myfree(maxvalues);
   Mem.myfree(minvalues);
 
-#if defined(OUTPUT_DIVVEL)
+#if defined(OUTPUT_DIVVEL) || defined(MHD)
   compute_divergences();
-#endif /* #if defined(OUTPUT_DIVVEL)  */
+#endif /* #if defined(OUTPUT_DIVVEL) || defined(MHD) */
 
   TIMER_STOP(CPU_GRADIENTS);
 }
 
-#if defined(OUTPUT_DIVVEL)
+#if defined(OUTPUT_DIVVEL) || defined(MHD)
 /*! \brief Computes divergences applying the Gauss' law.
  *
  *  Loops through all active cells and computes the fluxes through all
@@ -432,11 +445,18 @@ void voronoi::compute_divergences()
 #if defined(OUTPUT_DIVVEL)
       SphP[i].DivVel = 0;
 #endif /* #if defined(OUTPUT_DIVVEL) */
+#ifdef MHD
+      SphP[i].DivB = 0;
+#endif /* #ifdef MHD */
 
       MyDouble *CenterOther, Mirror[3];
 #if defined(OUTPUT_DIVVEL)
       MyFloat *VelOther;
 #endif /* #if defined(OUTPUT_DIVVEL) */
+#ifdef MHD
+      MyFloat *BOther, B[3];
+      struct grad_data *GradOther;
+#endif /* #ifdef MHD */
 
       int q = SphP[i].first_connection;
       while(q >= 0)
@@ -454,6 +474,14 @@ void voronoi::compute_divergences()
 
           if(Mesh.VF[vf].area > 1e-10 * SphP[i].SurfaceArea)
             {
+#ifdef MHD
+              double dx = boundaryX(Mesh.VF[vf].cx - SphP[i].Center[0]);
+              double dy = boundaryY(Mesh.VF[vf].cy - SphP[i].Center[1]);
+              double dz = boundaryZ(Mesh.VF[vf].cz - SphP[i].Center[2]);
+
+              for(int j = 0; j < 3; j++)
+                B[j] = SphP[i].B[j] + SphP[i].Grad.dB[j][0] * dx + SphP[i].Grad.dB[j][1] * dy + SphP[i].Grad.dB[j][2] * dz;
+#endif /* #ifdef MHD */
 
               if(particle >= Tp->NumGas && Mesh.DP[dp].task == D->ThisTask)
                 particle -= Tp->NumGas;
@@ -493,6 +521,10 @@ void voronoi::compute_divergences()
 #if defined(OUTPUT_DIVVEL)
                   VelOther = P[particle].Vel;
 #endif /* #if defined(OUTPUT_DIVVEL) */
+#ifdef MHD
+                  GradOther = &SphP[particle].Grad;
+                  BOther    = SphP[particle].B;
+#endif /* #ifdef MHD */
                 }
               else
                 {
@@ -500,7 +532,20 @@ void voronoi::compute_divergences()
 #if defined(OUTPUT_DIVVEL)
                   VelOther = PrimExch[particle].VelGas;
 #endif /* #if defined(OUTPUT_DIVVEL) */
+#ifdef MHD
+                  GradOther = &GradExch[particle];
+                  BOther    = PrimExch[particle].B;
+#endif /* #ifdef MHD */
                 }
+
+#ifdef MHD
+              dx = boundaryX(Mesh.VF[vf].cx - CenterOther[0]);
+              dy = boundaryY(Mesh.VF[vf].cy - CenterOther[1]);
+              dz = boundaryZ(Mesh.VF[vf].cz - CenterOther[2]);
+
+              for(int j = 0; j < 3; j++)
+                B[j] = 0.5 * (B[j] + BOther[j] + GradOther->dB[j][0] * dx + GradOther->dB[j][1] * dy + GradOther->dB[j][2] * dz);
+#endif /* #ifdef MHD */
 
               double norm[3];
               norm[0] = boundaryX(CenterOther[0] - SphP[i].Center[0]);
@@ -519,6 +564,10 @@ void voronoi::compute_divergences()
               double nVel = Vel[0] * norm[0] + Vel[1] * norm[1] + Vel[2] * norm[2];
               SphP[i].DivVel += Mesh.VF[vf].area * nVel;
 #endif /* #if defined(OUTPUT_DIVVEL) */
+#ifdef MHD
+              double nB = B[0] * norm[0] + B[1] * norm[1] + B[2] * norm[2];
+              SphP[i].DivB += Mesh.VF[vf].area * nB;
+#endif /* #ifdef MHD */
             }
 
           if(q == SphP[i].last_connection)
@@ -530,9 +579,12 @@ void voronoi::compute_divergences()
 #if defined(OUTPUT_DIVVEL)
       SphP[i].DivVel /= SphP[i].Volume;
 #endif /* #if defined(OUTPUT_DIVVEL) */
+#ifdef MHD
+      SphP[i].DivB /= SphP[i].Volume;
+#endif /* #ifdef MHD */
     }
 }
-#endif /* #if defined(OUTPUT_DIVVEL) */
+#endif /* #if defined(OUTPUT_DIVVEL) || defined(MHD) */
 
 /*! \brief Loops through mesh and limits associated gradients.
  *

@@ -32,9 +32,9 @@
  * point is converted from GADGET-4's integer coordinates where AREPO reads P[i].Pos. The long-range
  * gravitational acceleration is added under GADGET-4's condition for the existence of P[i].GravPM.
  * With VORONOI_STATIC_MESH, the part of the function after the early return is not compiled. Left out:
- * the branches of AREPO's MHD, MESHRELAX, NOHYDRO, EXACT_GRAVITY_FOR_PARTICLE_TYPE and
+ * the branches of AREPO's MESHRELAX, NOHYDRO, EXACT_GRAVITY_FOR_PARTICLE_TYPE and
  * OUTPUT_VERTEX_VELOCITY_DIVERGENCE options, and validate_vertex_velocities() of the reflective boundaries. The branch of
- * ONEDIMS_SPHERICAL (validate_vertex_velocities_1d()) is ported (M11).
+ * ONEDIMS_SPHERICAL (validate_vertex_velocities_1d()) is ported (M11), that of MHD (the Lorentz force) in M11b.
  *
  * \par Major modifications and contributions:
  *
@@ -128,6 +128,14 @@ void voronoi::set_vertex_velocities(void)
           acc[0] = -SphP[i].Grad.dpress[0] / SphP[i].Density;
           acc[1] = -SphP[i].Grad.dpress[1] / SphP[i].Density;
           acc[2] = -SphP[i].Grad.dpress[2] / SphP[i].Density;
+
+#ifdef MHD
+          /* we also add the acceleration due to the Lorentz force */
+          acc[0] += (SphP[i].CurlB[1] * SphP[i].B[2] - SphP[i].CurlB[2] * SphP[i].B[1]) / SphP[i].Density;
+          acc[1] += (SphP[i].CurlB[2] * SphP[i].B[0] - SphP[i].CurlB[0] * SphP[i].B[2]) / SphP[i].Density;
+          acc[2] += (SphP[i].CurlB[0] * SphP[i].B[1] - SphP[i].CurlB[1] * SphP[i].B[0]) / SphP[i].Density;
+
+#endif /* #ifdef MHD */
 
           SphP[i].VelVertex[0] += 0.5 * dt * acc[0];
           SphP[i].VelVertex[1] += 0.5 * dt * acc[1];

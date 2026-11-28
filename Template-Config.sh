@@ -105,6 +105,11 @@ SELFGRAVITY                                   # switch to enable self-gravity of
 #ONEDIMS_SPHERICAL                            # with ONEDIMS: spherically symmetric 1D mesh (radial shells), monopole self-gravity
 #OPTIMIZE_MEMORY_USAGE                        # mesh points do not store their mapped coordinates (recomputed when needed; 3D and 1D)
 #REFINEMENT_HIGH_RES_GAS                      # zoom simulations: only gas of the high-resolution region is refined and derefined
+#MHD                                          # ideal magnetohydrodynamics for cells (AREPO's option; requires RIEMANN_HLLD)
+#MHD_POWELL                                   # Powell source terms against the divergence of the magnetic field
+#MHD_POWELL_LIMIT_TIMESTEP                    # timestep limit from the Powell source terms
+#MHD_SEEDFIELD                                # uniform magnetic seed field set at the start (parameters MHDSeedDir, MHDSeedValue)
+#RIEMANN_HLLD                                 # HLLD approximate Riemann solver for MHD
 #READ_MASS_AS_DENSITY_IN_INPUT               # the mass field of gas in the initial conditions holds the density
 #OUTPUT_CENTER_OF_MASS                        # output centre of mass of cells (the coordinates are those of the mesh-generating points)
 #OUTPUT_VOLUME                                # output volume of cells
@@ -114,6 +119,7 @@ SELFGRAVITY                                   # switch to enable self-gravity of
 #OUTPUT_SURFACE_AREA                          # output surface area of cells
 #OUTPUT_MESH_FACE_ANGLE                       # output maximum face angle of cells
 #OUTPUT_CSND                                  # output sound speed of cells
+#OUTPUT_BFIELD_GRADIENT                       # output gradient of the magnetic field of cells (MHD)
 
 
 #--------------------------------------- Extra physics

@@ -1324,6 +1324,22 @@ added to the enclosed mass of the monopole self-gravity.
 
 -------
 
+**MHDSeedDir**  4
+
+Only present with `MHD_SEEDFIELD`. Direction of the uniform magnetic
+field set at the start, encoded as the sum of 2^k over the directions
+k (0, 1, 2 for x, y, z): 4 is a field along z, 3 a diagonal field in
+the xy plane. Used only at the start from initial conditions.
+
+-------
+
+**MHDSeedValue**  1e-14
+
+Only present with `MHD_SEEDFIELD`. Strength of each selected component
+of the uniform magnetic field set at the start, in comoving Gauss.
+
+-------
+
 
 Special features                                      {#special}
 ================

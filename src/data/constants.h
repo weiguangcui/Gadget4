@@ -419,10 +419,30 @@
 #error "ONEDIMS_SPHERICAL cannot be combined with ALLOW_DIRECT_SUMMATION or FORCETEST"
 #endif
 
+/* MHD (AREPO's option): as in AREPO, the magnetic field needs the HLLD Riemann solver (main/allvars.h), and the HLLC and
+ * HLLD solvers exclude each other (hydro/riemann_hllc.c). New, with a clearer message: RIEMANN_HLLD requires MHD (AREPO's
+ * HLLD solver reads the magnetic field of the states and does not compile without it) */
+#if defined(MHD) && !defined(RIEMANN_HLLD)
+#error "MHD requires RIEMANN_HLLD"
+#endif
+
+#if defined(RIEMANN_HLLD) && !defined(MHD)
+#error "RIEMANN_HLLD requires MHD"
+#endif
+
+#if defined(RIEMANN_HLLD) && defined(RIEMANN_HLLC)
+#error "RIEMANN_HLLC and RIEMANN_HLLD exclude each other"
+#endif
+
+#if !defined(MHD) && (defined(MHD_POWELL) || defined(MHD_POWELL_LIMIT_TIMESTEP) || defined(MHD_SEEDFIELD) || \
+                      defined(OUTPUT_BFIELD_GRADIENT))
+#error "MHD_POWELL, MHD_POWELL_LIMIT_TIMESTEP, MHD_SEEDFIELD and OUTPUT_BFIELD_GRADIENT require MHD"
+#endif
+
 /* as in AREPO (main/allvars.h): if gradients are written to snapshots, they are computed anew right before the output,
  * so that they belong to the state that is written */
 #if defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) || defined(OUTPUT_VELOCITY_GRADIENT) || \
-    defined(OUTPUT_DIVVEL) || defined(OUTPUT_CURLVEL)
+    defined(OUTPUT_DIVVEL) || defined(OUTPUT_CURLVEL) || defined(OUTPUT_BFIELD_GRADIENT)
 #define UPDATE_GRADIENTS_FOR_OUTPUT
 #endif
 
@@ -440,7 +460,8 @@
     defined(OUTPUT_VOLUME) || defined(OUTPUT_PRESSURE_GRADIENT) || defined(OUTPUT_DENSITY_GRADIENT) ||                            \
     defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE) || defined(OUTPUT_CSND) || \
     defined(PASSIVE_SCALARS) || defined(GRAVITY_NOT_PERIODIC) || defined(ONEDIMS_SPHERICAL) || defined(OPTIMIZE_MEMORY_USAGE) || \
-    defined(REFINEMENT_HIGH_RES_GAS)
+    defined(REFINEMENT_HIGH_RES_GAS) || defined(MHD) || defined(MHD_POWELL) || defined(MHD_POWELL_LIMIT_TIMESTEP) ||              \
+    defined(MHD_SEEDFIELD) || defined(RIEMANN_HLLD) || defined(OUTPUT_BFIELD_GRADIENT)
 #error "The moving-mesh options require VORONOI"
 #endif
 

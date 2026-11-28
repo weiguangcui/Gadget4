@@ -273,6 +273,11 @@ struct global_data_all_processes : public parameters
   double CoreMass;   /*!< mass inside CoreRadius (for the monopole gravity) */
 #endif
 
+#ifdef MHD_SEEDFIELD
+  int B_dir;      /*!< flags for direction: x = 1, y = 2, z = 4 */
+  double B_value; /*!< value for the chosen component(s) of the magnetic field */
+#endif
+
   double TotCountReducedFluxes; /*!< number of faces at which the flux limiter reduced the flux, summed over the run */
   double TotCountFluxes;        /*!< number of faces across which fluxes were exchanged, summed over the run */
 #endif /* #ifdef VORONOI */

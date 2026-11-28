@@ -44,8 +44,8 @@
  * The functions are members of class voronoi (mesh/mesh.h), as is AREPO's global variable EgyInjection.
  * update_primitive_variables() also sets the fields Csnd and VelPred of a cell, which GADGET-4's
  * neighbour tree reads.
- * Left out: the branches of AREPO's ISOTHERM_EQS, MHD, MESHRELAX and
- * ENFORCE_JEANS_STABILITY_OF_CELLS options.
+ * Left out: the branches of AREPO's ISOTHERM_EQS, MESHRELAX and
+ * ENFORCE_JEANS_STABILITY_OF_CELLS options. The branches of MHD are ported (M11b).
  *
  * \par Major modifications and contributions:
  *
@@ -218,6 +218,12 @@ void voronoi::update_primitive_variables_single(particle_data *localP, sph_parti
               *(MyFloat *)(((char *)(&localSphP[i])) + scalar_elements[k].offset_mass) / localP[i].getMass();
         }
 #endif /* #ifdef MAXSCALARS */
+
+#ifdef MHD
+      localSphP[i].B[0] = localSphP[i].BConserved[0] / localSphP[i].Volume;
+      localSphP[i].B[1] = localSphP[i].BConserved[1] / localSphP[i].Volume;
+      localSphP[i].B[2] = localSphP[i].BConserved[2] / localSphP[i].Volume;
+#endif /* #ifdef MHD */
     }
   else /* P[i].Mass <= 0 */
     {
@@ -253,6 +259,13 @@ void voronoi::update_internal_energy(particle_data *localP, sph_particle_data *l
            0.5 * (localP[i].Vel[0] * localP[i].Vel[0] + localP[i].Vel[1] * localP[i].Vel[1] + localP[i].Vel[2] * localP[i].Vel[2])) /
           (pvd->atime * pvd->atime);
 
+#ifdef MHD
+      localSphP[i].Utherm -=
+          0.5 *
+          (localSphP[i].B[0] * localSphP[i].B[0] + localSphP[i].B[1] * localSphP[i].B[1] + localSphP[i].B[2] * localSphP[i].B[2]) /
+          localSphP[i].Density / pvd->atime;
+#endif /* #ifdef MHD */
+
       ulimit = All.MinEgySpec;
 
       if(localSphP[i].Utherm < ulimit)
@@ -265,6 +278,13 @@ void voronoi::update_internal_energy(particle_data *localP, sph_particle_data *l
               pvd->atime * pvd->atime * localP[i].getMass() * localSphP[i].Utherm +
               0.5 * localP[i].getMass() *
                   (localP[i].Vel[0] * localP[i].Vel[0] + localP[i].Vel[1] * localP[i].Vel[1] + localP[i].Vel[2] * localP[i].Vel[2]);
+
+#ifdef MHD
+          localSphP[i].Energy +=
+              0.5 *
+              (localSphP[i].B[0] * localSphP[i].B[0] + localSphP[i].B[1] * localSphP[i].B[1] + localSphP[i].B[2] * localSphP[i].B[2]) *
+              localSphP[i].Volume * pvd->atime;
+#endif /* #ifdef MHD */
 
           EgyInjection += localSphP[i].Energy;
         }
@@ -279,6 +299,12 @@ void voronoi::update_internal_energy(particle_data *localP, sph_particle_data *l
           pvd->atime * pvd->atime * localP[i].getMass() * localSphP[i].Utherm +
           0.5 * localP[i].getMass() *
               (localP[i].Vel[0] * localP[i].Vel[0] + localP[i].Vel[1] * localP[i].Vel[1] + localP[i].Vel[2] * localP[i].Vel[2]);
+#ifdef MHD
+      localSphP[i].Energy +=
+          0.5 *
+          (localSphP[i].B[0] * localSphP[i].B[0] + localSphP[i].B[1] * localSphP[i].B[1] + localSphP[i].B[2] * localSphP[i].B[2]) *
+          localSphP[i].Volume * pvd->atime;
+#endif /* #ifdef MHD */
     }
 
   if(localSphP[i].Utherm < 0)
@@ -310,6 +336,16 @@ double voronoi::get_sound_speed(int p)
     csnd = sqrt(gamma * SphP[p].Pressure / SphP[p].Density);
   else
     csnd = 0;
+
+#ifdef MHD
+  /* for MHD, this is an upper bound to the signal velocity
+     to do it more precisely, the magnet field in normal direction to the
+     interfaces has to be taken into account */
+  double Bsqr = SphP[p].B[0] * SphP[p].B[0] + SphP[p].B[1] * SphP[p].B[1] + SphP[p].B[2] * SphP[p].B[2];
+  if(All.ComovingIntegrationOn)
+    Bsqr /= All.Time;
+  csnd = sqrt(csnd * csnd + Bsqr / SphP[p].Density);
+#endif /* #ifdef MHD */
 
   return csnd;
 }

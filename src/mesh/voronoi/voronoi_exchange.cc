@@ -33,8 +33,8 @@
  *
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/mesh/voronoi/voronoi_exchange.c.
  * The functions are members of class voronoi (mesh/mesh.h). The sort comparison is a file-local function
- * for GADGET-4's mycxxsort(). Left out: the branches of AREPO's MHD option and
- * voronoi_update_ghost_velvertex() (OUTPUT_VERTEX_VELOCITY_DIVERGENCE).
+ * for GADGET-4's mycxxsort(). Left out: voronoi_update_ghost_velvertex() (OUTPUT_VERTEX_VELOCITY_DIVERGENCE). The
+ * branches of AREPO's MHD option are ported (M11b).
  * State of the port (milestone M3): the code has only run on one MPI rank, where no cell data are
  * exchanged; the paths with several ranks are first exercised in M4.
  *
@@ -300,6 +300,15 @@ void voronoi::exchange_primitive_variables(void)
 
               tmpPrimExch[off].Pressure = SphP[place].Pressure;
 
+#ifdef MHD
+              tmpPrimExch[off].B[0] = SphP[place].B[0];
+              tmpPrimExch[off].B[1] = SphP[place].B[1];
+              tmpPrimExch[off].B[2] = SphP[place].B[2];
+#ifdef MHD_POWELL
+              tmpPrimExch[off].DivB = SphP[place].DivB;
+#endif /* #ifdef MHD_POWELL */
+#endif /* #ifdef MHD */
+
               tmpPrimExch[off].OldMass      = SphP[place].OldMass;
               tmpPrimExch[off].SurfaceArea  = SphP[place].SurfaceArea;
               tmpPrimExch[off].ActiveArea   = SphP[place].ActiveArea;
@@ -396,6 +405,15 @@ void voronoi::exchange_primitive_variables_and_gradients(void)
               tmpPrimExch[off].Volume   = SphP[place].Volume;
               tmpPrimExch[off].Density  = SphP[place].Density;
               tmpPrimExch[off].Pressure = SphP[place].Pressure;
+
+#ifdef MHD
+              tmpPrimExch[off].B[0] = SphP[place].B[0];
+              tmpPrimExch[off].B[1] = SphP[place].B[1];
+              tmpPrimExch[off].B[2] = SphP[place].B[2];
+#ifdef MHD_POWELL
+              tmpPrimExch[off].DivB = SphP[place].DivB;
+#endif /* #ifdef MHD_POWELL */
+#endif /* #ifdef MHD */
 
               tmpPrimExch[off].OldMass     = SphP[place].OldMass;
               tmpPrimExch[off].SurfaceArea = SphP[place].SurfaceArea;

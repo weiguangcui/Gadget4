@@ -7,7 +7,9 @@ the options and parameters. Milestone M3 (section 20) ported the finite-volume s
 milestones M4 and M5 (section 21) the 2D/3D mesh and its hydrodynamics with local timesteps, M6 (section 22) the
 coupling to gravity, M7 (section 23) refinement and derefinement, M8 (section 24) comoving integration, and M9
 (section 25) the interface for baryon models: passive scalars, GADGET-4's cooling and star formation for cells,
-solver-neutral accessors and a generic neighbour search.
+solver-neutral accessors and a generic neighbour search. M10 (section 26) made FoF, SUBFIND, merger trees and light-cones
+work with cells, M11 (section 27) ported `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE` and `REFINEMENT_HIGH_RES_GAS`, and
+M11b (section 28) AREPO's ideal MHD.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -864,7 +866,7 @@ footprint. The measured footprint is reported in M4 and M12.
 | 10 | `face_timestep()` returns 0 for a face whose smaller time bin is 0 (M3) | GADGET-4 enters its loop at the second half-step, before any timestep exists | none: the step of length zero changes nothing |
 | 11 | `compute_divvel()` (1D, `OUTPUT_DIVVEL`) uses the two faces of the cell; AREPO's indices are shifted by one and leave the array for the first cell (M3) | out-of-bounds access in AREPO | none (all face areas are 1 in 1D); with `ONEDIMS_SPHERICAL` (M11), whose face areas differ, the diagnostic `DivVel` differs from AREPO's (AREPO's is wrong there) |
 | 12 | The ghost search does its own MPI exchange with movable memory blocks instead of the generic communication pattern (section 6.2, M4) | `generic_comm` holds fixed blocks, in front of which the mesh arrays cannot grow | none (same search; points may be inserted in another order) |
-| 13 | Tree walk of `TREE_BASED_TIMESTEPS`: strictly conservative node-opening test, and node bounds (`MaxCsnd`, fluid velocities) updated before the walk and kept current between tree constructions (section 9, M5) | AREPO's test can skip the cell that sets the timestep; its result then depends on the tree layout and the rank count | timesteps are the exact minimum of AREPO's criterion. Identical to AREPO where AREPO's walk finds the minimum (all tests but one); in `sedov_3d` with a static mesh AREPO's own 4- and 8-rank runs differ by 1e-3, GADGET-4's by 8e-14 |
+| 13 | Tree walk of `TREE_BASED_TIMESTEPS`: strictly conservative node-opening test, and node bounds (`MaxCsnd`, fluid velocities) updated before the walk and kept current between tree constructions (section 9, M5) | AREPO's test can skip the cell that sets the timestep; its result then depends on the tree layout and the rank count | timesteps are the exact minimum of AREPO's criterion. Identical to AREPO where AREPO's walk finds the minimum (all tests but one); in `sedov_3d` with a static mesh AREPO's own 4- and 8-rank runs differ by 1e-3, GADGET-4's by 8e-14; with MHD (M11b, section 28.3), AREPO's walk misses cells also with a moving mesh |
 | 14 | Periodic image of a neighbour from the connectivity list is determined from the present positions (section 6.3, M5) | GADGET-4's coordinates wrap at any time, AREPO's only at a domain decomposition | none |
 | 15 | First search radius of a cell from a tree estimate, without AREPO's density loop (section 6.2, M4) | the loop only saves search iterations in the first mesh | none |
 | 16 | `OUTPUT_CSND` works without `TREE_BASED_TIMESTEPS`; `OUTPUT_CURLVEL` takes the curl computed with the gradients (AREPO: when the snapshot is written); `voronoi_utils.c`, `write_voronoi_mesh()` and `utils/predicates.c` are not ported (M3 to M5) | not needed by the solver | none |
@@ -876,6 +878,7 @@ footprint. The measured footprint is reported in M4 and M12.
 | 22 | Open gravity (`GRAVITY_NOT_PERIODIC`): every particle wraps at the faces of the box, also collisionless ones; AREPO lets collisionless particles leave the box (it wraps only gas cells) and enlarges its tree. Not available with `PMGRID`, FMM, comoving integration or a cosmological constant in physical coordinates (GADGET-4 stops for the last in every periodic run; AREPO adds the term with open gravity) (M9) | GADGET-4's integer positions cover exactly the box | particles that reach a face of the box jump to the opposite face, also gravitationally; none in the gate test. AREPO's `galaxy_merger_star_formation_3d` has about 10 per cent of its mass (mostly dark matter halo) outside the box by its end (t = 3), which then differs |
 | 23 | Group finding at an output: no extra domain decomposition before FoF (AREPO's `fof_fof()` makes one); the mesh, the neighbour tree and the connectivity list are freed before FoF and SUBFIND and the mesh is built again after them, without the connectivity list (AREPO keeps the list through its domain decomposition) (M10, section 26.1) | GADGET-4's group finders move the particles between tasks and give them back in their order themselves; the connectivity is dropped at every domain decomposition anyway (item 1) | runs with and without FoF differ by amplified round-off, as AREPO's do (section 26.7) |
 | 24 | `REFINEMENT_HIGH_RES_GAS`: AREPO's uses of the high-resolution gas mass in its own SUBFIND density estimate (low-resolution gas skipped) and in its star formation (stars of low-resolution gas get the softening type of particle type 3) are not ported (M11, section 27.3) | GADGET-4's SUBFIND and star formation are used (decision 9) | none for adiabatic runs; in zoom runs with GADGET-4's SUBFIND, low-resolution gas enters the density estimate |
+| 25 | MHD (M11b, section 28): `RIEMANN_HLLD` without `MHD` is refused with an explicit message (AREPO's build fails there, because its HLLD solver reads the magnetic field of the states); AREPO's magnetic-field properties of subhaloes (`SubhaloBfldHalo`, `SubhaloBfldDisk`) and the sums of the Powell source terms that AREPO prints with `VERBOSE` are not ported; the offset of a new cell from its parent, along which a split extrapolates the magnetic field, is taken from GADGET-4's integer positions | a configuration AREPO cannot build; GADGET-4's SUBFIND is used (decision 9); integer positions | none for valid configurations; the offset differs from AREPO's at round-off level |
 
 
 17. Decisions
@@ -1902,3 +1905,91 @@ the uses of the high-resolution mass in AREPO's SUBFIND and star formation (sect
 The first run of `polytrope_1d_spherical` failed AREPO's checker (L1 1.3e-3 to 1.6e-3): comparing both codes step by step
 showed that only the innermost cell differed after the first step and that AREPO conserved the total mass exactly; the
 missing reflection of the inner mirror point (27.1) had let 1e-7 of mass in per step.
+
+
+28. M11b: magnetohydrodynamics
+==============================
+
+Scope decided by the user (decision 31): AREPO's ideal MHD, with AREPO's `alfven_wave_1d` and `current_sheet_2d` as gates
+(`mhd_shocktube_1d` needs reflective boundaries, which are not ported).
+
+28.1 What was ported
+--------------------
+
+| AREPO | GADGET-4 | content |
+|-------|----------|---------|
+| `hydro/riemann_hlld.c` | `hydro/riemann_hlld.cc` (new) | the HLLD Riemann solver with its HLL and Lax-Friedrichs fall-backs, unchanged; `godunov_flux_3d_hlld()` is a member of class voronoi |
+| `hydro/mhd.c` | `hydro/mhd.cc` (new) | the cosmological source term of the magnetic energy, `do_mhd_source_terms_first_half()` and `..._second_half()`, called where AREPO's `run()` calls them: after the update of the primitive variables that closes a step (`sim::do_hydro_step_second_half()`) and before the gradients of the next step (`sim::do_hydro_step_first_half()`); both end with an update of the primitive variables, as in AREPO |
+| `hydro/finite_volume_solver.c` | `hydro/finite_volume_solver.cc` | states with the magnetic field (and its divergence with `MHD_POWELL`), its time extrapolation (induction equation and Lorentz force) and spatial extrapolation (without the normal component in 1D), rotation into the frame of the face, the cosmological factors sqrt(a), the conversion of the fluxes to the lab frame and their rotation, the flux list, the Powell source terms of momentum, energy and field, and the mirroring of the field at the inner boundary of `ONEDIMS_SPHERICAL` |
+| `hydro/update_primitive_variables.c` | `hydro/update_primitive_variables.cc` | B = BConserved / V; the magnetic energy is part of the total energy (thermal energy, energy floor, `LimitUBelowThisDensity`); the sound speed is the upper bound of the fast magnetosonic speed, also in the accessor `SphP.get_sound_speed()` that GADGET-4's code calls |
+| `hydro/gradients.c`, `mesh/voronoi/voronoi_gradients_lsf.c` | `hydro/gradients.cc`, `mesh/voronoi/voronoi_gradients_lsf.cc` | gradients of the three components of the field; its curl (from the unlimited gradients) and its divergence (`compute_divergences()`, by Gauss' law over the faces); in 1D AREPO computes neither, and both stay zero |
+| `mesh/set_vertex_velocities.c` | `mesh/set_vertex_velocities.cc` | the Lorentz force in the half-step acceleration of the mesh-generating points |
+| `mesh/voronoi/voronoi_exchange.c` | `mesh/voronoi/voronoi_exchange.cc` | field (and divergence) of ghost cells |
+| `mesh/voronoi/voronoi_refinement.c`, `..._derefinement.c` | `.cc` | a split cell keeps the mean field, the new cell gets it extrapolated with the gradient to its position; a dissolved cell gives its conserved field to its neighbours with the volume fractions |
+| `time_integration/timestep.c` | `time_integration/timestep.cc` | `MHD_POWELL_LIMIT_TIMESTEP` |
+| `init/init.c` | `mesh/mesh.cc` (`mesh_init()`) | BConserved from the field read from the initial conditions, the magnetic energy in the total energy, `MHD_SEEDFIELD` with the parameters `MHDSeedDir` and `MHDSeedValue` |
+| `io/io_fields.c`, `io/io.c` | `io/snap_io.cc`, `io/snap_io.h`, `io/io.cc` | `MagneticField` (written in Gaussian units, read from initial conditions and snapshots if present, zero otherwise, as AREPO does; also from short legacy initial conditions of format 1, as in AREPO), `MagneticFieldDivergence`, `BfieldGradient` (`OUTPUT_BFIELD_GRADIENT`), with AREPO's units |
+| `star_formation/starformation.c` | `data/simparticles.h` (`scale_conserved_variables_of_cell()`) | when a star takes part of the mass of a cell, the magnetic energy stays with the cell |
+| `main/allvars.h`, `hydro/riemann_hllc.c` | `data/constants.h` | `MHD` requires `RIEMANN_HLLD`, which excludes `RIEMANN_HLLC` (AREPO's checks); new checks with explicit messages: `RIEMANN_HLLD` requires `MHD`, the other MHD options require `MHD` (section 16, item 25) |
+
+The field is stored in Heaviside-Lorentz units (AREPO's convention): B^2 / 2 is the magnetic pressure. Not ported: AREPO's
+magnetic properties of subhaloes and the Powell sums of `VERBOSE` (section 16, item 25), and the members `CurlB` of the
+exchange and state structures, which AREPO neither sets nor reads. As in AREPO, `ONEDIMS_SPHERICAL` with `MHD` has no
+geometric source terms of the magnetic field.
+
+28.2 Gates
+----------
+
+| test | criterion | result |
+|------|-----------|--------|
+| `alfven_wave_1d` (AREPO's example, 32 cells, 1 rank) | AREPO's `check.py` (L1 errors against the analytic wave below 1e-4 / N^2 at every output) | passed, with AREPO's L1 values to all printed digits; with double-precision output in both codes, the transverse velocity and field (amplitude 1e-6) agree to 1e-20, density, energy and the longitudinal field to 6e-14 |
+| `current_sheet_2d` (AREPO's example, 256^2 cells) | criteria fixed before the first run (`TODO_proposed.md`): C1 AREPO's `check.py` (magnetic energy above 0.7 of the initial value); C2 L1 differences to AREPO's 4-rank run of density, velocity, thermal energy and field at most 10 times those of AREPO's own 8-rank run; C3 the same for the magnetic energy | passed: magnetic energy 0.750 of the initial value at t = 4 (AREPO 0.789 on 4 ranks, 0.770 on 8); C2 ratios 0.93 to 1.19 at every output; C3 ratios up to 4.3 |
+
+GADGET-4 needs about 32 minutes for `current_sheet_2d` on 4 ranks (AREPO 22), more than the limit of 30 minutes per test;
+the 4-rank run was stopped at t = 3.5 and the gate was run on 8 ranks (18.5 minutes), compared with AREPO's 4-rank reference
+(the setup change is recorded in `TODO_proposed.md`, before the results). The stopped 4-rank run lies within the same scatter
+for the fields (ratios 0.81 to 1.21) and passes the checker; its magnetic energy differs from AREPO's by 2.0e-2 at t = 3, where
+AREPO's two runs happen to differ by only 1.6e-3 (at t = 2.5 and 3.5 by 1.2e-2 and 1.3e-2). The extra time is in the ghost
+search (3.3 times AREPO's), the exchange of cell data and fluxes (3 to 3.6 times), the tree-based timesteps and the gradients
+(section 15 and M12).
+
+The current sheet amplifies round-off: AREPO's own runs on 4 and 8 ranks differ by 1.9e-2 in density (L1) at t = 0.5 and 0.21
+at t = 4. The precise comparison was therefore made at 64^2 with double-precision output: GADGET-4 against AREPO and AREPO on 2
+against 4 ranks both grow from 1e-14 to 1e-11 by t = 0.22 and jump to 1e-5 at t = 0.25 (a discrete event of the mesh), and the
+two pairs stay within a factor 1.2 of each other afterwards. Without the Powell terms (negative control) GADGET-4 differs from
+AREPO by 1e-6 at t = 0.03 and 1.2e-2 at t = 0.25.
+
+28.3 Further checks
+-------------------
+
+| Check | Result |
+|-------|--------|
+| `sedov_3d` with `MHD`, `MHD_POWELL`, `MHD_POWELL_LIMIT_TIMESTEP` and a seed field of 5e-3 G along z (plasma beta about 1 outside the blast), 8 ranks, both codes | agree to round-off up to t = 0.01 (density 4e-14, field 6e-14); at t = 0.0103 GADGET-4's exact tree-based timestep walk puts 24 cells into a smaller time bin than AREPO's (deviation 13), and the runs then differ by 6e-6 at t = 0.02 and 1.4e-4 at t = 0.04 (AREPO on 4 against 8 ranks: identical time bins, 4e-9 at the end). Without `TREE_BASED_TIMESTEPS` in both codes the time bins are identical at all 152 synchronization points, and GADGET-4 against AREPO (1.2e-12 at t = 0.02, 4.5e-10 at 0.03, 1.1e-5 at 0.04) equals AREPO on 4 against 8 ranks (1.6e-12, 6.9e-10, 1.8e-5); without `MHD_POWELL_LIMIT_TIMESTEP` nothing changes. The divergence of the field written to the snapshots agrees with AREPO's to 4e-11 at t = 0.01 |
+| `zeldovich_3d` with MHD and a comoving seed field of 1e-8 G along y (compressed by the pancake), 8 ranks, both codes | differences as without MHD (TreePM gravity, section 24.2): density 9.9e-4 / 2.7e-3 / 9 per cent at a = 0.25 / 0.4 / 1, field 1.0e-3 / 3.1e-3 / 25 per cent; the cosmological factors of the field and the source term of the magnetic energy are therefore those of AREPO |
+| `sedov_refine_3d` with MHD and the seed field, 8 ranks, both codes (cells cannot be matched: the derefinement draws random numbers) | within AREPO's own scatter (AREPO on 8 and 4 ranks) at every output: at t = 0.04, 34312 cells (AREPO 34307, 34310), magnetic energy 1.1105e-6 (1.1108e-6, 1.1106e-6), magnetic flux 1.407299e-3 (1.407309e-3, 1.407262e-3), total energy 1.0000024904 (1.0000024906, 1.0000024903; the Powell terms change it) |
+| negative control: `current_sheet_2d` at 64^2 without `MHD_POWELL` against AREPO with it | differs by 1e-6 at t = 0.03 and 1.2e-2 at t = 0.25 (the port with the Powell terms: 4e-14 to 1e-11) |
+| restart (`current_sheet_2d` at 64^2, 4 ranks, interrupted 8 times) | all snapshots bitwise identical to the uninterrupted run |
+| start from a snapshot (`alfven_wave_1d` from t = 1 to 2, double precision) | agrees with the uninterrupted run to round-off (transverse field 2e-20 of 3e-6); the field is read back in the right units |
+| `TILING=2` with cells (`sedov_3d` with MHD, 262144 cells) | runs; the copies carry the thermal energy and the field (before, the cell data of the copies were zero, an upstream GADGET-4 gap that also affects SPH; fixed for cells, as AREPO's `tile_ics()`) |
+| plain `make` | 3D MHD with all MHD options, refinement, PM, `OUTPUT_DIVVEL`, `OUTPUT_CURLVEL`; with cooling, star formation, FoF/SUBFIND, passive scalars and `OPTIMIZE_MEMORY_USAGE`; `ONEDIMS_SPHERICAL`; 2D with `REFINEMENT_HIGH_RES_GAS`; refused with messages: `RIEMANN_HLLD` alone, `MHD` without `RIEMANN_HLLD`, HLLC with HLLD, `MHD_POWELL` without `MHD`, MHD without `VORONOI` |
+| regression | `wave_1d`, `gresho_2d` (on AREPO's initial conditions, against the M11 commit), `sedov_3d`, `scalar_refine_3d` bitwise identical to the M11 code; SPH regression `G2-gassphere` bitwise identical |
+| review of the changes (five reviewers, each finding checked by a sceptic) | no difference from AREPO that changes results; fixed: `sqrt(atime)` of an unset value on faces of time bin 0 (the outputs of `face_timestep()` are now set there; no effect on results), comments and deviation 25 (AREPO itself refuses HLLC with HLLD), the magnetic field of short legacy initial conditions (format 1), the documentation of `MHD_SEEDFIELD`, the `TILING` gap above |
+
+28.4 Found on the way
+---------------------
+
+- With MHD, AREPO's three one-dimensional node-opening tests of the tree-based timestep walk miss limiting cells in
+  `sedov_3d` (the signal speed includes the magnetic field); GADGET-4's walk is exact (deviation 13). This is the only
+  source of the differences in the MHD variant of `sedov_3d`.
+- AREPO computes gradients after the update of the primitive variables only in its start-up block, not in the loop; in the
+  loop, the divergence of the field used by `MHD_POWELL_LIMIT_TIMESTEP` and written to snapshots is that of the gradients
+  of the first half-step, as in the port (an attempt to add a gradient pass at the end of the second half-step made the
+  written divergence differ from AREPO's by 36 per cent and was removed).
+- `VORONOI_STATIC_MESH` with `REFINEMENT_SPLIT_CELLS` does not compile (`CellShapingFactor` exists only with a moving mesh);
+  in AREPO the parameter is not read then and stays zero, so that no cell is split. Not changed.
+
+28.5 Points for the next milestones
+-----------------------------------
+
+- `current_sheet_2d` takes about 1.5 times AREPO's time on 4 ranks; the ghost search and the exchanges of cell data and
+  fluxes are three times slower than AREPO's (M12).

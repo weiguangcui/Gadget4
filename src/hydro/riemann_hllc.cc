@@ -33,8 +33,8 @@
  * \par Port to GADGET-4
  *
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/hydro/riemann_hllc.c.
- * godunov_flux_3d_hllc() is a member of class voronoi (mesh/mesh.h). The check against RIEMANN_HLLD is
- * left out, because that solver is not ported.
+ * godunov_flux_3d_hllc() is a member of class voronoi (mesh/mesh.h). AREPO's check against RIEMANN_HLLD is
+ * in data/constants.h.
  *
  * \par Major modifications and contributions:
  *

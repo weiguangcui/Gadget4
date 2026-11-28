@@ -83,6 +83,9 @@ TIMER_CREATE(CPU_FLUXES, "fluxes", CPU_HYDRO, 'F', 'N')
 TIMER_CREATE(CPU_FLUXES_COMM, "fluxcomm", CPU_HYDRO, 'H', 'L')
 TIMER_CREATE(CPU_CELL_UPDATES, "updates", CPU_HYDRO, 'J', 'j')
 TIMER_CREATE(CPU_SET_VERTEXVELS, "vertex vel", CPU_HYDRO, 'K', 'I')
+#ifdef MHD
+TIMER_CREATE(CPU_MHD, "mhd", CPU_HYDRO, '4', 'p')
+#endif
 TIMER_CREATE(CPU_REFINE, "refine", CPU_ALL, '%', 'f')
 TIMER_CREATE(CPU_DEREFINE, "mesh_derefine", CPU_ALL, '^', 'e')
 #endif

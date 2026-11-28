@@ -58,7 +58,7 @@
 
 #include "gadgetconfig.h"
 
-#if defined(VORONOI) && !defined(RIEMANN_HLLC)
+#if defined(VORONOI) && !(defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD))
 
 #include <gsl/gsl_math.h>
 #include <math.h>
@@ -709,4 +709,4 @@ double voronoi::guess_for_pressure(struct state *st_L, struct state *st_R)
     }
 }
 
-#endif /* #if defined(VORONOI) && !defined(RIEMANN_HLLC) */
+#endif /* #if defined(VORONOI) && !(defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD)) */

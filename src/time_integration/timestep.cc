@@ -322,8 +322,8 @@ integertime simparticles::get_timestep_pm(void)
  *  Ported from AREPO (public version, commit 351aa81), get_timestep_hydro() and validate_timestep() in
  *  src/time_integration/timestep.c. The branch of AREPO's USE_SFR option is that of STARFORMATION; it takes the star
  *  formation rate of GADGET-4's model, as GADGET-4's SPH timestep does. Left out: the branches of AREPO's
- *  MHD_POWELL_LIMIT_TIMESTEP, TIMESTEP_OUTPUT_LIMIT and NOSTOP_WHEN_BELOW_MINTIMESTEP options. The limit by the
- *  long-range timestep is applied under GADGET-4's condition for it.
+ *  TIMESTEP_OUTPUT_LIMIT and NOSTOP_WHEN_BELOW_MINTIMESTEP options (that of MHD_POWELL_LIMIT_TIMESTEP is ported, M11b).
+ *  The limit by the long-range timestep is applied under GADGET-4's condition for it.
  *
  *  \param[in] p Index of cell in P and SphP array.
  *
@@ -374,6 +374,16 @@ integertime simparticles::get_timestep_hydro(int p)
         }
     }
 #endif /* #if defined(STARFORMATION) */
+
+#ifdef MHD_POWELL_LIMIT_TIMESTEP
+  double b         = sqrt(SphP[p].B[0] * SphP[p].B[0] + SphP[p].B[1] * SphP[p].B[1] + SphP[p].B[2] * SphP[p].B[2]);
+  double bmin      = sqrt(2 * 0.01 * SphP[p].Utherm * SphP[p].Density * All.cf_atime);
+  double v         = sqrt(P[p].Vel[0] * P[p].Vel[0] + P[p].Vel[1] * P[p].Vel[1] + P[p].Vel[2] * P[p].Vel[2]) / All.cf_atime;
+  double dt_powell = 0.5 * (b + bmin) / (fabs(SphP[p].DivB / All.cf_atime * v));
+
+  if(dt_powell < dt)
+    dt = dt_powell;
+#endif /* #ifdef MHD_POWELL_LIMIT_TIMESTEP */
 
   /* convert the physical timestep to dloga if needed. Note: If comoving integration has not been selected,
      All.cf_hubble_a=1.

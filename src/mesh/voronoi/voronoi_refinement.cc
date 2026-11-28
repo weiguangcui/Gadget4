@@ -38,8 +38,8 @@
  * - The position of the new mesh-generating point is set in GADGET-4's integer coordinates.
  * - New IDs are taken from All.MaxID, as in GADGET-4's star formation.
  * - The branch of AREPO's USE_SFR option is that of GADGET-4's STARFORMATION.
- * - Left out: the branches of AREPO's MHD and VERBOSE options (those of OPTIMIZE_MEMORY_USAGE and REFINEMENT_HIGH_RES_GAS
- *   are ported, M11).
+ * - Left out: the branches of AREPO's VERBOSE option (those of OPTIMIZE_MEMORY_USAGE and REFINEMENT_HIGH_RES_GAS
+ *   are ported in M11, that of MHD in M11b; there, the offset P[j].Pos - P[i].Pos of the new point is pos_j - pos_i).
  *
  * \par Major modifications and contributions:
  *
@@ -400,6 +400,20 @@ int voronoi::do_refinements(void)
 
               SphP[i].Energy *= faci;
               SphP[j].Energy *= facj;
+
+#ifdef MHD
+              for(k = 0; k < 3; k++)
+                {
+                  SphP[i].B[k] = SphP[i].BConserved[k] / (voli + volj);
+                  SphP[j].B[k] = SphP[i].B[k] + SphP[i].Grad.dB[k][0] * (pos_j[0] - pos_i[0]) +
+                                 SphP[i].Grad.dB[k][1] * (pos_j[1] - pos_i[1]) +
+                                 SphP[i].Grad.dB[k][2] * (pos_j[2] - pos_i[2]); /* extrapolate B to the position of the new cell */
+
+                  /* update conserved variables */
+                  SphP[i].BConserved[k] = SphP[i].B[k] * voli;
+                  SphP[j].BConserved[k] = SphP[j].B[k] * volj;
+                }
+#endif /* #ifdef MHD */
 
               for(k = 0; k < 3; k++)
                 {

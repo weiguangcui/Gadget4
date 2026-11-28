@@ -154,6 +154,8 @@ def conditional_params(opts):
         p |= {"MaxVolumeDiff", "MinVolume", "MaxVolume"}
     if "ONEDIMS_SPHERICAL" in o:
         p |= {"CoreRadius", "CoreMass"}
+    if "MHD_SEEDFIELD" in o:
+        p |= {"MHDSeedDir", "MHDSeedValue"}
     if "ADAPTIVE_HYDRO_SOFTENING" in o:
         p |= {"MinimumComovingHydroSoftening", "AdaptiveHydroSofteningSpacing", "GasSoftFactor"}
     if "TREEPM_NOTIMESPLIT" in o or "PLACEHIGHRESREGION" in o:

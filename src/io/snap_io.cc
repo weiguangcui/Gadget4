@@ -164,6 +164,26 @@ void snap_io::init_basic(simparticles *Sp_ptr)
   init_field("REF ", "AllowRefinement", MEM_INT, FILE_INT, READ_IF_PRESENT, 1, A_SPHP, &Sp->SphP[0].AllowRefinement, NULL,
              GAS_ONLY, 0, 0., 0., 0., 0., 0., 0.);
 #endif /* #if defined(REFINEMENT_HIGH_RES_GAS) */
+
+#ifdef MHD
+  /* as in AREPO (io/io_fields.c): the magnetic field is read from the initial conditions if present (zero otherwise, as AREPO
+   * does for a missing dataset), except with MHD_SEEDFIELD at the start, where the seed field replaces it */
+  init_field("BFLD", "MagneticField", MEM_MY_FLOAT, FILE_MY_IO_FLOAT,
+#ifdef MHD_SEEDFIELD
+             All.RestartFlag == RST_BEGIN ? SKIP_ON_READ : READ_IF_PRESENT,
+#else
+             READ_IF_PRESENT,
+#endif
+             3, A_NONE, NULL, io_func_bfield, GAS_ONLY, 1, -2., 1., -1.5, 0.5, 1., pow(All.UnitPressure_in_cgs, 0.5));
+
+  init_field("DIVB", "MagneticFieldDivergence", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 1, A_SPHP, &Sp->SphP[0].DivB, NULL,
+             GAS_ONLY, 1, -3., 2., -2.5, 0.5, 1., pow(All.UnitPressure_in_cgs, 0.5) / All.UnitLength_in_cm);
+#endif /* #ifdef MHD */
+
+#ifdef OUTPUT_BFIELD_GRADIENT
+  init_field("GRAB", "BfieldGradient", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_CELLFIELD, 9, A_SPHP, &Sp->SphP[0].Grad.dB[0][0], NULL,
+             GAS_ONLY, 1, -3., 2., -2.5, 0.5, 1., pow(All.UnitPressure_in_cgs, 0.5) / All.UnitLength_in_cm);
+#endif /* #ifdef OUTPUT_BFIELD_GRADIENT */
 #endif /* #ifdef VORONOI */
 
 #ifdef OUTPUT_ACCELERATION
@@ -453,6 +473,9 @@ void snap_io::read_ic(const char *fname)
           for(int n = 0; n < Sp->NumGas; n++)
             {
               Sp->P[Sp->NumGas + off] = Sp->P[n];
+#ifdef VORONOI
+              Sp->SphP[Sp->NumGas + off] = Sp->SphP[n]; /* as AREPO's tile_ics() (io/read_ic.c): the copies keep the cell data */
+#endif
 
               Sp->P[Sp->NumGas + off].IntPos[0] += i * len;
               Sp->P[Sp->NumGas + off].IntPos[1] += j * len;

@@ -28,7 +28,7 @@
  *              opaque bytes, are unchanged. Quantities that also exist in SPH keep their SPH names
  *              (documentation/moving_mesh_design.md, section 7).
  *
- *              Not ported (yet): the fields of AREPO's MHD, REFINEMENT_HIGH_RES_GAS and ADDBACKGROUNDGRID options.
+ *              Not ported: the fields of AREPO's ADDBACKGROUNDGRID option.
  *
  *              New in GADGET-4: the fields of GADGET-4's cooling and star-formation module (Ne, Sfr, Metallicity,
  *              MassMetallicity, CoolHeat), with the same names as in SPH. The metallicity is advected with the gas
@@ -44,6 +44,9 @@
 
 #include "../data/constants.h"
 #include "../data/dtypes.h"
+#ifdef MHD
+#include "../data/allvars.h" /* (All.ComovingIntegrationOn and All.Time in get_sound_speed()) */
+#endif
 
 /* number of scalars that are advected with the mass flux (AREPO: allvars.h): the mass of high-resolution gas
  * (REFINEMENT_HIGH_RES_GAS, registered first, as in AREPO), the passive scalars, and, with STARFORMATION, the metallicity of
@@ -105,6 +108,10 @@ struct grad_data
 
   MySingle dvel[3][3];
   MySingle dpress[3];
+
+#ifdef MHD
+  MySingle dB[3][3];
+#endif /* #ifdef MHD */
 
 #ifdef MAXSCALARS
   MySingle dscalars[MAXSCALARS][3];
@@ -195,6 +202,13 @@ struct sph_particle_data : public sph_particle_data_hydrocore
   int AllowRefinement;    /*!< 0: the cell is neither refined nor derefined; otherwise 1 + 2 * number of splits since the start */
 #endif /* #if defined(REFINEMENT_HIGH_RES_GAS) */
 
+#ifdef MHD
+  MyFloat B[3];          /*!< magnetic field (primitive variable; Heaviside-Lorentz units, i.e. without the factor sqrt(4 pi)) */
+  MyFloat BConserved[3]; /*!< magnetic field times volume (conserved variable) */
+  MyFloat DivB;          /*!< divergence of the magnetic field */
+  MyFloat CurlB[3];      /*!< curl of the magnetic field */
+#endif /* #ifdef MHD */
+
 #ifdef PASSIVE_SCALARS
   MyFloat PScalars[PASSIVE_SCALARS];          /*!< passive scalars per unit mass (primitive variables) */
   MyFloat PConservedScalars[PASSIVE_SCALARS]; /*!< passive scalars times mass (conserved variables) */
@@ -227,6 +241,14 @@ struct sph_particle_data : public sph_particle_data_hydrocore
       csnd = sqrt(static_cast<MyReal>(GAMMA) * Pressure / Density);
     else
       csnd = 0;
+
+#ifdef MHD
+    /* as AREPO's get_sound_speed() (hydro/update_primitive_variables.c): an upper bound of the fast magnetosonic speed */
+    double Bsqr = B[0] * B[0] + B[1] * B[1] + B[2] * B[2];
+    if(All.ComovingIntegrationOn)
+      Bsqr /= All.Time;
+    csnd = sqrt(csnd * csnd + Bsqr / Density);
+#endif /* #ifdef MHD */
 
     return csnd;
   }

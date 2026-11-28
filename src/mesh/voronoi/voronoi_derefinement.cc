@@ -44,8 +44,8 @@
  * - The temporary arrays trilist and volume are movable blocks: FluxList, allocated before them, may have to grow
  *   while they exist (AREPO allocates them as fixed blocks; growing FluxList would then stop the run).
  * - AREPO's global communication tables are local arrays here.
- * - Left out: the branches of AREPO's MHD, REFINEMENT_HIGH_RES_GAS, VERBOSE and
- *   OPTIMIZE_MESH_MEMORY_FOR_REFINEMENT options.
+ * - Left out: the branches of AREPO's VERBOSE and OPTIMIZE_MESH_MEMORY_FOR_REFINEMENT options. Those of MHD are ported
+ *   (M11b).
  *
  * \par Major modifications and contributions:
  *
@@ -127,6 +127,9 @@ static struct flux_list_data
 {
   int task, index;
   double dM, dP[3];
+#ifdef MHD
+  double dB[3];
+#endif /* #ifdef MHD */
 
 #ifndef ISOTHERM_EQS
   double dEnergy;
@@ -642,6 +645,12 @@ int voronoi::do_derefinements(void)
                           SphP[p].Momentum[1] += fac * SphP[i].Momentum[1];
                           SphP[p].Momentum[2] += fac * SphP[i].Momentum[2];
 
+#ifdef MHD
+                          SphP[p].BConserved[0] += fac * SphP[i].BConserved[0];
+                          SphP[p].BConserved[1] += fac * SphP[i].BConserved[1];
+                          SphP[p].BConserved[2] += fac * SphP[i].BConserved[2];
+#endif /* #ifdef MHD */
+
 #ifndef ISOTHERM_EQS
                           SphP[p].Energy += fac * SphP[i].Energy;
 #endif /* #ifndef ISOTHERM_EQS */
@@ -680,6 +689,11 @@ int voronoi::do_derefinements(void)
                           FluxList[Nflux].dP[0] = fac * SphP[i].Momentum[0];
                           FluxList[Nflux].dP[1] = fac * SphP[i].Momentum[1];
                           FluxList[Nflux].dP[2] = fac * SphP[i].Momentum[2];
+#ifdef MHD
+                          FluxList[Nflux].dB[0] = fac * SphP[i].BConserved[0];
+                          FluxList[Nflux].dB[1] = fac * SphP[i].BConserved[1];
+                          FluxList[Nflux].dB[2] = fac * SphP[i].BConserved[2];
+#endif /* #ifdef MHD */
 
 #ifndef ISOTHERM_EQS
                           FluxList[Nflux].dEnergy = fac * SphP[i].Energy;
@@ -919,6 +933,11 @@ void voronoi::derefine_apply_flux_list(void)
       SphP[p].Momentum[0] += FluxListGet[i].dP[0];
       SphP[p].Momentum[1] += FluxListGet[i].dP[1];
       SphP[p].Momentum[2] += FluxListGet[i].dP[2];
+#ifdef MHD
+      SphP[p].BConserved[0] += FluxListGet[i].dB[0];
+      SphP[p].BConserved[1] += FluxListGet[i].dB[1];
+      SphP[p].BConserved[2] += FluxListGet[i].dB[2];
+#endif /* #ifdef MHD */
 
 #ifndef ISOTHERM_EQS
       SphP[p].Energy += FluxListGet[i].dEnergy;

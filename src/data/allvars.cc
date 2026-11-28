@@ -184,6 +184,12 @@ void global_data_all_processes::register_parameters(void)
   add_param("CoreRadius", &CoreRadius, PARAM_DOUBLE, PARAM_FIXED);
   add_param("CoreMass", &CoreMass, PARAM_DOUBLE, PARAM_FIXED);
 #endif
+
+#ifdef MHD_SEEDFIELD
+  /* (AREPO adopts changed values at a restart, io/restart.c; they are used only at the start) */
+  add_param("MHDSeedDir", &B_dir, PARAM_INT, PARAM_CHANGEABLE);
+  add_param("MHDSeedValue", &B_value, PARAM_DOUBLE, PARAM_CHANGEABLE);
+#endif
 #endif /* #ifdef VORONOI */
 
 #ifdef SUBFIND

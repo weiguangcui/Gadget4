@@ -262,7 +262,7 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
 - [x] **M11 Optional features** (per D2). Scope decided by the user on 2026-11-21 (decision 22) and 2026-11-24
   (decision 31: MHD as its own milestone, M11b): `REFINEMENT_HIGH_RES_GAS` (needed by `cosmo_zoom_adiabatic_3d`),
   `ONEDIMS_SPHERICAL` (`polytrope_1d_spherical`) and `OPTIMIZE_MEMORY_USAGE`.
-- [ ] **M11b MHD** (decision 31). Gates: AREPO's `alfven_wave_1d` and `current_sheet_2d`, compared with AREPO.
+- [x] **M11b MHD** (decision 31). Gates: AREPO's `alfven_wave_1d` and `current_sheet_2d`, compared with AREPO.
   (`mhd_shocktube_1d` needs reflective boundaries, which are not ported.)
 - [ ] **M12 Performance.**
   - Compare wall-clock time and memory per cell with AREPO on the same problem.
@@ -802,3 +802,37 @@ Progress on 2026-11-22:
 - Regression with the current checkers: `scalar_advection_2d`, `scalar_refine_3d`, `gresho_2d`, `sedov_3d`, `zeldovich_3d`,
   `evrard_3d`, `polytrope_3d`, `wave_1d`, `shocktube_double_1d` pass; SPH regression bitwise identical.
 - M11 done. Next: M11b (MHD), then M12 (performance).
+
+### M11b (MHD), started 2026-11-28
+
+- Ported: `MHD`, `MHD_POWELL`, `MHD_POWELL_LIMIT_TIMESTEP`, `MHD_SEEDFIELD`, `RIEMANN_HLLD`, `OUTPUT_BFIELD_GRADIENT`
+  (design section 28).
+- `alfven_wave_1d` (32 cells, 1 rank): AREPO's checker passes with AREPO's L1 values (all printed digits); with
+  double-precision output in both codes, the perturbations (vy, vz, By, Bz) agree to 1e-20 (amplitude 1e-6), density,
+  energy and Bx to 6e-14.
+- Gate criteria for `current_sheet_2d`, fixed before its first run in either code: AREPO's `create.py` (256^2 cells), 4 ranks.
+  - C1: AREPO's `check.py` passes (magnetic energy at least 0.7 of the initial one at every output).
+  - C2: at every output (t = 0, 0.5, ..., 4), the L1 difference (`compare_runs_l1.py`) between GADGET-4 and AREPO of
+    density, velocity, internal energy and magnetic field is at most 10 times the L1 difference between AREPO's own runs on
+    4 and 8 ranks, or at most 1e-10.
+  - C3: the magnetic energy (`magnetic_energy_vs_time.txt` of the checker) agrees with AREPO's at every output to within 10
+    times the relative difference between AREPO's runs on 4 and 8 ranks, or to 1e-10.
+  - Run setup changed before any comparison of the results: GADGET-4's run on 4 ranks needs about 32 minutes (AREPO 22),
+    above the limit of 30 minutes per test; it was stopped after t = 3.5. GADGET-4 is therefore run on 8 ranks and compared
+    with AREPO's 4-rank reference run; C2 and C3 keep their tolerances: GADGET-4 (8 ranks) against AREPO (4 ranks) at most 10
+    times AREPO (8 ranks) against AREPO (4 ranks). The stopped 4-rank run is compared up to t = 3.5 in addition.
+- Development checks at 64^2 (before the gate): AREPO on 2 against 4 ranks differs by 1.3e-3 (density, L1) at t = 0.5 and
+  0.18 at t = 4, GADGET-4 against AREPO by 1.2e-3 and 0.18. With double-precision output, both pairs grow from 1e-14 to
+  1e-11 by t = 0.22 and jump to 1e-5 at t = 0.25; afterwards the two pairs differ by less than a factor 1.2.
+- Restart (64^2, 4 ranks, interrupted 8 times by TimeLimitCPU): all 9 snapshots bitwise identical to the uninterrupted run.
+- `current_sheet_2d` gate (GADGET-4 on 8 ranks, final code): C1 passed (magnetic energy 0.750 of the initial value at t = 4;
+  AREPO 0.789 on 4 ranks, 0.770 on 8); C2 passed (ratios 0.93 to 1.19 at every output); C3 passed (ratios up to 4.3). The
+  stopped 4-rank run: fields within the scatter (ratios 0.81 to 1.21), magnetic energy 12.6 times AREPO's pair at t = 3 (where
+  AREPO's two runs differ by only 1.6e-3; 1.2e-2 and 1.3e-2 at t = 2.5 and 3.5); not the gate run.
+- Further checks (design section 28.3): MHD variants of `sedov_3d` (agree to round-off until GADGET-4's exact tree-based timestep
+  walk differs from AREPO's at t = 0.0103, deviation 13; without `TREE_BASED_TIMESTEPS` within AREPO's own scatter), of
+  `zeldovich_3d` (as without MHD) and of `sedov_refine_3d` (within AREPO's scatter); negative control without `MHD_POWELL`;
+  restart; start from a snapshot; `TILING`; build matrix; regression bitwise; SPH regression bitwise.
+- Review of the changes (workflow: five reviewers, five sceptics): no difference from AREPO that changes results; small fixes
+  (unset `atime` read on faces of time bin 0, comments, short legacy initial conditions, documentation, `TILING` for cells).
+- M11b done. Next: M12 (performance).

@@ -75,3 +75,7 @@ make -j 8 DIR=examples/mergertree_box_3d
 # see the README.md in each directory. OPTIMIZE_MEMORY_USAGE is tested on sedov_3d and sedov_refine_3d (Config-add).
 make -j 8 DIR=examples/polytrope_1d_spherical
 make -j 8 DIR=examples/sedov_highres_3d
+
+# M11b: magnetohydrodynamics (AREPO's Alfven wave and current sheet examples); see the README.md in each directory.
+make -j 8 DIR=examples/alfven_wave_1d
+make -j 8 DIR=examples/current_sheet_2d

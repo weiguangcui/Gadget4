@@ -279,13 +279,24 @@ class simparticles : public intposconvert, public setcomm
   }
 
   /* multiplies the conserved variables of cell i other than the mass (energy, momentum, advected scalars) by fac, as AREPO's
-   * spawn_star_from_cell() does when a star takes the fraction 1 - fac of the mass of a cell; the caller changes the mass */
+   * spawn_star_from_cell() does when a star takes the fraction 1 - fac of the mass of a cell; the caller changes the mass.
+   * With MHD, the magnetic field and its energy stay with the cell (as in AREPO). */
   inline void scale_conserved_variables_of_cell(int i, double fac)
   {
+#ifdef MHD
+    double Emag = 0.5 * (SphP[i].B[0] * SphP[i].B[0] + SphP[i].B[1] * SphP[i].B[1] + SphP[i].B[2] * SphP[i].B[2]) *
+                  SphP[i].Volume * All.cf_atime;
+    SphP[i].Energy -= Emag;
+#endif
+
     SphP[i].Energy *= fac;
     SphP[i].Momentum[0] *= fac;
     SphP[i].Momentum[1] *= fac;
     SphP[i].Momentum[2] *= fac;
+
+#ifdef MHD
+    SphP[i].Energy += Emag;
+#endif
 
 #ifdef MAXSCALARS
     for(int s = 0; s < N_Scalar; s++)

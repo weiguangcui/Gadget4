@@ -30,8 +30,9 @@
  *
  *              The scalar tables (SCALAR_TYPE_*, scalar_elements) are in data/cell_data.h. Left out: the flags of
  *              the reflective and outflow boundaries (not ported), and
- *              the struct members of AREPO's MHD, GODUNOV_STATS, VORONOI_BACKUP_RESTORE_FACE_AREAS and
- *              TETRA_INDEX_IN_FACE options. Those of ONEDIMS_SPHERICAL and OPTIMIZE_MEMORY_USAGE are ported (M11).
+ *              the struct members of AREPO's GODUNOV_STATS, VORONOI_BACKUP_RESTORE_FACE_AREAS and
+ *              TETRA_INDEX_IN_FACE options. Those of ONEDIMS_SPHERICAL and OPTIMIZE_MEMORY_USAGE are ported (M11), those of
+ *              MHD in M11b, except CurlB in struct primexch and struct state, which AREPO neither sets nor reads.
  *
  * \par Major modifications and contributions:
  *
@@ -65,11 +66,17 @@
 #define GRADIENT_TYPE_FLD 10
 #define GRADIENT_TYPE_RTF 11
 
-/* number of gradients to be calculated: density, three velocity components, pressure, and the scalars (AREPO: allvars.h) */
-#ifdef MAXSCALARS
-#define MAXGRADIENTS (5 + MAXSCALARS)
+/* number of gradients to be calculated: density, three velocity components, pressure, the three components of the magnetic
+ * field (MHD), and the scalars (AREPO: allvars.h) */
+#ifdef MHD
+#define COUNT_GRAD_MHD 3
 #else
-#define MAXGRADIENTS 5
+#define COUNT_GRAD_MHD 0
+#endif
+#ifdef MAXSCALARS
+#define MAXGRADIENTS (5 + COUNT_GRAD_MHD + MAXSCALARS)
+#else
+#define MAXGRADIENTS (5 + COUNT_GRAD_MHD)
 #endif
 
 struct grad_elements
@@ -91,6 +98,14 @@ struct primexch
 
   MyFloat VelGas[3];
   MyFloat VelVertex[3];
+
+#ifdef MHD
+  MyFloat B[3];
+
+#ifdef MHD_POWELL
+  MyFloat DivB;
+#endif /* #ifdef MHD_POWELL */
+#endif /* #ifdef MHD */
 
   MyFloat Pressure;
 
@@ -156,6 +171,12 @@ struct state
 
   double csnd;
   double Energy;
+#ifdef MHD
+  double Bx, By, Bz;
+#ifdef MHD_POWELL
+  double divB;
+#endif /* #ifdef MHD_POWELL */
+#endif /* #ifdef MHD */
 
 #ifdef MAXSCALARS
   double scalars[MAXSCALARS];
@@ -175,6 +196,10 @@ struct state_face
   double rho;
   double velx, vely, velz;
   double press;
+#ifdef MHD
+  double Bx, By, Bz;
+#endif /* #ifdef MHD */
+
 #ifdef MAXSCALARS
   double *scalars;
 #endif /* #ifdef MAXSCALARS */
@@ -186,6 +211,10 @@ struct fluxes
   double mass;
   double momentum[3];
   double energy;
+
+#ifdef MHD
+  double B[3];
+#endif /* #ifdef MHD */
 
 #ifdef MAXSCALARS
   double scalars[MAXSCALARS];
@@ -449,7 +478,7 @@ class voronoi : public sph
   double boundaryX(double dx);
   double boundaryY(double dy);
   double boundaryZ(double dz);
-#if defined(OUTPUT_DIVVEL)
+#if defined(OUTPUT_DIVVEL) || defined(MHD)
   void compute_divergences(void);
 #endif
 #endif
@@ -483,7 +512,7 @@ class voronoi : public sph
   void face_add_extrapolation(struct state *st_face, struct state *delta, struct fvs_stat *stat);
   void face_turn_velocities(struct state *st, struct geometry *geom);
   void face_turnback_velocities(struct state_face *st_face, struct geometry *geom);
-#if defined(RIEMANN_HLLC)
+#if defined(RIEMANN_HLLC) || defined(RIEMANN_HLLD)
   void flux_convert_to_lab_frame(struct state *st_L, struct state *st_R, double *vel_face, struct fluxes *flux);
 #endif
   void face_turn_momentum_flux(struct fluxes *flux, struct geometry *geom);
@@ -496,9 +525,12 @@ class voronoi : public sph
   void fvs_initialize_statistics(struct fvs_stat *stat);
   void fvs_evaluate_statistics(struct fvs_stat *stat);
 
-  /* hydro/riemann.c, hydro/riemann_hllc.c */
+  /* hydro/riemann.c, hydro/riemann_hllc.c, hydro/riemann_hlld.c */
 #if defined(RIEMANN_HLLC)
   double godunov_flux_3d_hllc(struct state *st_L, struct state *st_R, struct state_face *st_face, struct fluxes *flux);
+#elif defined(RIEMANN_HLLD)
+  double godunov_flux_3d_hlld(struct state *st_L, struct state *st_R, double *vel_face, struct state_face *st_face,
+                              struct fluxes *flux);
 #else
   double godunov_flux_3d(struct state *st_L, struct state *st_R, struct state_face *st_face);
   void sample_solution_vacuum_left_3d(double S, struct state *st_R, struct state_face *st_face);
@@ -518,6 +550,13 @@ class voronoi : public sph
   void update_primitive_variables_single(particle_data *localP, sph_particle_data *localSphP, int i, struct pv_update_data *pvd);
   void update_internal_energy(particle_data *localP, sph_particle_data *localSphP, int i, struct pv_update_data *pvd);
   double get_sound_speed(int p);
+
+#ifdef MHD
+  /* hydro/mhd.c */
+  void do_mhd_source_terms_first_half(void);
+  void do_mhd_source_terms_second_half(void);
+  void do_mhd_source_terms(void);
+#endif /* #ifdef MHD */
 
 #ifdef REFINEMENT
   /* mesh/refinement.c */
