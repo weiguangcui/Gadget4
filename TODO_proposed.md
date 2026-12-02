@@ -264,7 +264,7 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   `ONEDIMS_SPHERICAL` (`polytrope_1d_spherical`) and `OPTIMIZE_MEMORY_USAGE`.
 - [x] **M11b MHD** (decision 31). Gates: AREPO's `alfven_wave_1d` and `current_sheet_2d`, compared with AREPO.
   (`mhd_shocktube_1d` needs reflective boundaries, which are not ported.)
-- [ ] **M12 Performance.**
+- [x] **M12 Performance.**
   - Compare wall-clock time and memory per cell with AREPO on the same problem.
   - Measure strong scaling.
   - Do one multi-node run, which exercises the listener ranks.
@@ -836,3 +836,25 @@ Progress on 2026-11-22:
 - Review of the changes (workflow: five reviewers, five sceptics): no difference from AREPO that changes results; small fixes
   (unset `atime` read on faces of time bin 0, comments, short legacy initial conditions, documentation, `TILING` for cells).
 - M11b done. Next: M12 (performance).
+
+### M12 (performance), 2026-12-01 to 2026-12-02
+
+- Timings pinned to CPUs 4-11 (identical cores), both codes back to back (design section 29). Earlier, unpinned timings
+  (the 4-rank `current_sheet_2d` gate run) were not comparable.
+- Wall-clock against AREPO: hydrodynamics 7 to 22 per cent faster (current sheet 128^2: 64.0 / 68.8 s; `sedov_3d` 39.9 / 49.6 s;
+  `sedov_refine_3d` 39.1 / 49.9 s; `sedov_3d` 64^3: 274.7 / 299.8 s); `cosmo_box_adiabatic_3d` 1220.8 / 867.5 s, of which gravity
+  506 / 241 s (GADGET-4's `RCUT` 7 against AREPO's 4.5 and its more conservative opening; same work otherwise).
+- Strong scaling 1 to 8 ranks: both codes alike (efficiency on 8 ranks 0.60 to 0.67), GADGET-4 faster at every rank count.
+- Memory per cell at the start-up peak: 2D 2146 / 2355 bytes; 3D 3091 / 2447 bytes at 65536 cells per rank (GADGET-4's larger
+  reserve of particle slots and communication buffers; mesh arrays equal).
+- Multi-node code paths: two shared-memory islands with listener ranks (`NUMBER_OF_MPI_LISTENERS_PER_NODE=2`, 10 ranks):
+  snapshots bitwise identical to the plain 8-rank run. No cluster for a real multi-node run (D8).
+- Drifting all particles with `LIGHTCONE`: less than 0.2 per cent of the run (mesh and SPH).
+- Analysis workflow (five analysts, five sceptics): hydro loops at parity; differences explained (gravity settings,
+  connectivity dropped at decompositions, domain imbalance, exact tree-based timestep walk, timer accounting).
+- Changes, results bitwise identical: own allocation factor for the cell tree (-2.1 per cent in the cosmological box);
+  inline `nearest_x/y/z`. Regression (`wave_1d`, `gresho_2d`, `sedov_3d`, `scalar_refine_3d`, `alfven_wave_1d`, cosmological
+  box) bitwise identical; SPH regression bitwise identical.
+- Open for the user: AREPO's force split (`RCUT=4.5`) for the compared mesh runs; decision 4 (recommendation: keep);
+  domain cost weighting under `VORONOI`.
+- M12 done.

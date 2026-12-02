@@ -47,6 +47,8 @@
 
 #ifdef VORONOI
 
+#include <utility> /* std::swap */
+
 #include "../data/cell_data.h"
 #include "../data/constants.h"
 #include "../data/dtypes.h"
@@ -359,9 +361,32 @@ class voronoi : public sph
   void apply_area_list(void);
   void derefine_refine_compute_volumes(double *vol);
 #endif
-  double nearest_x(double d);
-  double nearest_y(double d);
-  double nearest_z(double d);
+  /* nearest periodic distance in x, y, z (AREPO: mesh/voronoi/voronoi.c); defined here, so that they can be inlined in the
+   * loops of limit_gradients() (AREPO uses the macros NEAREST_X etc. there) (M12) */
+  inline double nearest_x(double d)
+  {
+    if(d < -boxHalf_X)
+      d += boxSize_X;
+    if(d > boxHalf_X)
+      d -= boxSize_X;
+    return d;
+  }
+  inline double nearest_y(double d)
+  {
+    if(d < -boxHalf_Y)
+      d += boxSize_Y;
+    if(d > boxHalf_Y)
+      d -= boxSize_Y;
+    return d;
+  }
+  inline double nearest_z(double d)
+  {
+    if(d < -boxHalf_Z)
+      d += boxSize_Z;
+    if(d > boxHalf_Z)
+      d -= boxSize_Z;
+    return d;
+  }
   double get_cell_radius(int i);
   int face_get_normals(tessellation *T, int i, struct geometry *geom);
 
@@ -583,18 +608,39 @@ class voronoi : public sph
 #endif
   void refine_add_ngb(int i, int j);
   int do_refinements(void);
+#endif
 
-  /*! \brief Allocates the neighbour tree with room for the cells that refinement creates.
+  /*! \brief Allocates the neighbour tree of the cells.
    *
-   *  New in GADGET-4. Indices of particles in the tree must be smaller than its MaxPart, which GADGET-4 sets to the
-   *  number of cells. New cells are inserted into the tree as in AREPO, so the tree is allocated for MaxPartSph cells.
-   *  (A negative argument, used after a restart, keeps the stored value.)
+   *  New in GADGET-4 (M12). The neighbour tree of the cells has its own allocation factor, All.NgbTreeAllocFactor, as in
+   *  AREPO (All.NgbTreeAllocFactor is set by GADGET-4 but otherwise unused): GADGET-4's tree code adapts All.TreeAllocFactor
+   *  to the tree it has just built, and the gravity tree of all particles and the tree of the cells, which have different
+   *  numbers of nodes per allowed index, would otherwise make each other's allocation too small or too large in turn, so
+   *  that most constructions of either tree were repeated. The size of a tree does not change its nodes or their order.
+   *  With refinement, the tree has room for the cells that refinement creates: indices of particles in the tree must be
+   *  smaller than its MaxPart, and new cells are inserted into it as in AREPO, so it is allocated for MaxPartSph cells. (A
+   *  negative argument, used after a restart, keeps the stored value.)
    */
   void treeallocate(int max_partindex, simparticles *Pptr, domain<simparticles> *Dptr)
   {
-    ngbtree::treeallocate(max_partindex < 0 ? max_partindex : Pptr->MaxPartSph, Pptr, Dptr);
-  }
+#if defined(REFINEMENT_SPLIT_CELLS) && !defined(ONEDIMS)
+    if(max_partindex >= 0)
+      max_partindex = Pptr->MaxPartSph;
 #endif
+    std::swap(All.TreeAllocFactor, All.NgbTreeAllocFactor);
+    ngbtree::treeallocate(max_partindex, Pptr, Dptr);
+    std::swap(All.TreeAllocFactor, All.NgbTreeAllocFactor);
+  }
+
+  /*! \brief Builds the neighbour tree of the cells with its own allocation factor (see treeallocate()); a construction
+   *  that is repeated with a new size allocates the tree again within this call. */
+  int treebuild(int ninsert, int *indexlist)
+  {
+    std::swap(All.TreeAllocFactor, All.NgbTreeAllocFactor);
+    int ret = ngbtree::treebuild(ninsert, indexlist);
+    std::swap(All.TreeAllocFactor, All.NgbTreeAllocFactor);
+    return ret;
+  }
 
 #if defined(REFINEMENT_MERGE_CELLS) && !defined(ONEDIMS)
   /* mesh/criterion_derefinement.c, mesh/voronoi/voronoi_derefinement.c */

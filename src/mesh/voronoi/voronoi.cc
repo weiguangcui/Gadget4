@@ -46,7 +46,8 @@
  *
  * Ported to GADGET-4 from AREPO (public version, commit 351aa81), file src/mesh/voronoi/voronoi.c.
  * The functions are members of class voronoi (mesh/mesh.h), as are AREPO's global variables of this file.
- * dump_points() and distance_to_border() are left out.
+ * dump_points() and distance_to_border() are left out. nearest_x(), nearest_y() and nearest_z() are inline functions
+ * in mesh/mesh.h (M12), so that the loops of limit_gradients() can inline them, as AREPO's macros NEAREST_X etc. are.
  * Changes:
  * - create_mesh() calls mesh_prepare() (mesh/mesh.cc) at its first call, which does what AREPO does once
  *   in begrun() and init(), and it keeps track of whether a mesh exists (MeshExists).
@@ -723,50 +724,7 @@ void voronoi::derefine_refine_compute_volumes(double *vol)
 
 #endif /* #ifndef ONEDIMS */
 
-/*! \brief Nearest distance in x direction, accounting for periodicity.
- *
- *  \param[in] d Distance to be checked.
- *
- *  \return Nearest distance.
- */
-double voronoi::nearest_x(double d)
-{
-  if(d < -boxHalf_X)
-    d += boxSize_X;
-  if(d > boxHalf_X)
-    d -= boxSize_X;
-  return d;
-}
-
-/*! \brief Nearest distance in y direction, accounting for periodicity.
- *
- *  \param[in] d Distance to be checked.
- *
- *  \return Nearest distance.
- */
-double voronoi::nearest_y(double d)
-{
-  if(d < -boxHalf_Y)
-    d += boxSize_Y;
-  if(d > boxHalf_Y)
-    d -= boxSize_Y;
-  return d;
-}
-
-/* \brief Nearest distance in z direction, accounting for periodicity.
- *
- * \param[in] d Distance to be checked.
- *
- * \return Nearest distance.
- */
-double voronoi::nearest_z(double d)
-{
-  if(d < -boxHalf_Z)
-    d += boxSize_Z;
-  if(d > boxHalf_Z)
-    d -= boxSize_Z;
-  return d;
-}
+/* nearest_x(), nearest_y() and nearest_z() are inline member functions in mesh/mesh.h (M12) */
 
 /*! \brief Gets "radius" of a cell.
  *

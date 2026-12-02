@@ -9,7 +9,7 @@ coupling to gravity, M7 (section 23) refinement and derefinement, M8 (section 24
 (section 25) the interface for baryon models: passive scalars, GADGET-4's cooling and star formation for cells,
 solver-neutral accessors and a generic neighbour search. M10 (section 26) made FoF, SUBFIND, merger trees and light-cones
 work with cells, M11 (section 27) ported `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE` and `REFINEMENT_HIGH_RES_GAS`, and
-M11b (section 28) AREPO's ideal MHD.
+M11b (section 28) AREPO's ideal MHD. M12 (section 29) measured time, scaling and memory against AREPO.
 
 Reference codes: GADGET-4 `f761d8e` (upstream `c64a4a2`), AREPO public version `351aa81`.
 File and line references to AREPO are relative to `arepo/src/`, those to GADGET-4 to `src/`.
@@ -826,7 +826,7 @@ and 15.5 neighbours per cell; not measured yet):
 
 So a moving-mesh cell needs roughly 2 kB at a sync point at which all cells are active, against
 roughly 0.3 kB for a GADGET-4 SPH particle. The mesh is the price of the method; AREPO has the same
-footprint. The measured footprint is reported in M4 and M12.
+footprint. Measured in M12 (section 29.6): 2.1 kB per cell in 2D, 3.1 to 4.2 kB in 3D (AREPO 2.4 and 2.4 to 3.5 kB).
 
 **Ways to use less** (ordered by how little they deviate from AREPO):
 
@@ -1993,3 +1993,138 @@ AREPO by 1e-6 at t = 0.03 and 1.2e-2 at t = 0.25.
 
 - `current_sheet_2d` takes about 1.5 times AREPO's time on 4 ranks; the ghost search and the exchanges of cell data and
   fluxes are three times slower than AREPO's (M12).
+
+
+29. M12: performance
+====================
+
+29.1 Method
+-----------
+
+The machine (Intel Core Ultra 7 265U) has cores of three speeds: CPUs 0-3 are two hyper-threaded cores at 5.4 GHz, CPUs 4-11
+eight cores at 4.3 GHz, CPUs 12-13 two cores at 2.4 GHz. All measurements below were made back to back for both codes on an
+otherwise idle machine, pinned to CPUs 4-11 (`taskset -c 4-11 mpiexec --bind-to none`; script
+`~/mm-reference/m12/timepair.sh`). The earlier timings of the milestones were not pinned and were made on different days with
+other work running; they are not comparable (the 4-rank `current_sheet_2d` run of section 28.2, which seemed 1.5 times slower
+than AREPO, ran at about half speed: code that is the same in both codes, such as the flux loop, took 1.8 times as long as in
+AREPO's run, and as long as AREPO's in the clean 8-rank pair). AREPO is built with `-O3`, GADGET-4 with `-O3 -march=native`
+(their default flags).
+
+29.2 Wall-clock time against AREPO
+----------------------------------
+
+| problem | ranks | AREPO | GADGET-4 |
+|---------|-------|-------|----------|
+| current sheet, 128^2 cells, to t = 1 (2D MHD) | 4 | 68.8 s | 64.0 s |
+| `sedov_3d` (32^3 cells) | 8 | 49.6 s | 39.9 s |
+| `sedov_refine_3d` (refinement) | 8 | 49.9 s | 39.1 s |
+| `sedov_3d` at 64^3 cells, to t = 0.005 | 4 | 299.8 s | 274.7 s |
+| `cosmo_box_adiabatic_3d` (32^3 dark matter and gas, TreePM, FoF/SUBFIND) | 8 | 867.5 s | 1246.6 s (1220.8 s after 29.5) |
+
+Hydrodynamics on the mesh is 7 to 22 per cent faster than in AREPO. The flux and gradient loops do the same work at the same
+speed (same faces and cells, the same code; GADGET-4's build vectorizes more); the mesh construction including the ghost
+search costs about the same. In the cosmological box, GADGET-4's gravity takes 506 s against AREPO's 241 s, and the mesh 488 s
+against 387 s (29.4).
+
+29.3 Strong scaling
+-------------------
+
+| problem | code | 1 rank | 2 | 4 | 8 | efficiency on 8 |
+|---------|------|--------|---|---|---|-----------------|
+| `sedov_3d` (32768 cells) | AREPO | 234.8 s | 130.9 s | 78.6 s | 48.9 s | 0.60 |
+| | GADGET-4 | 205.3 s | 116.0 s | 66.2 s | 39.3 s | 0.65 |
+| current sheet, 128^2 cells, to t = 1 | AREPO | 227.7 s | 118.9 s | 67.0 s | 42.2 s | 0.67 |
+| | GADGET-4 | 189.5 s | 106.1 s | 61.7 s | 36.9 s | 0.64 |
+
+Both codes scale alike; with 2000 to 4000 cells per rank on 8 ranks, and a laptop that lowers its clock when all cores are
+busy, 0.6 to 0.7 is what both reach.
+
+29.4 Where the time differs
+---------------------------
+
+From the analysis of the timers and logs of both codes (five analysts, each checked by a sceptic):
+
+- **Gravity in the cosmological box.** GADGET-4 does not compute gravity more often or for more particles: the gravity steps,
+  the active particles summed over them (5.73e7 in both), the PM steps (643) and the tree constructions per step are the same.
+  Its walk does 2.3 times as many interactions per particle (571 against 254; in `zeldovich_3d` 3.4 times), at the same cost
+  per interaction. The main reason is GADGET-4's short-range cut-off `RCUT` = 7.0 (`constants.h`) against AREPO's 4.5, 3.8
+  times the volume of the short-range walk; GADGET-4's node-opening tests are also more conservative than AREPO's (a full
+  safety box, `ErrTolThetaMax`). Both are GADGET-4's gravity (deviation 3), not the port; changing them changes the forces at the
+  level of the force errors (29.6).
+- **Connectivity dropped at each domain decomposition** (deviation 1, decision 4). After a decomposition the mesh is built from
+  the local cells and the ghost search needs more passes (current sheet: 5.3 instead of 3.1 per mesh; in 3D a second pass over
+  240000 to 280000 undecided tetrahedra instead of a few thousand). AREPO instead repairs its connectivity (`domain_DC_update.c`)
+  at a similar cost per decomposition: summed over both, the ghost search and the connectivity take 116 s against AREPO's 202 s
+  in the 8-rank current sheet, and 233 s against 204 s in the cosmological box; insertion and cell checks add about 60 s there.
+- **Domain decomposition.** GADGET-4's decomposition leaves a cell-count imbalance of about 9 to 10 per cent at the top-level
+  steps (AREPO 0.2 to 2.5 per cent) and more top-level leaves (500 to 1400 against 50 to 106). The imbalance appears as waiting
+  in the exchanges of cell data and fluxes (about 2 per cent of the current sheet); their code and messages are the same as
+  AREPO's.
+- **Tree-based timesteps.** GADGET-4's exact walk (deviation 13) costs 14 to 27 per cent more per active cell than AREPO's
+  (about 1.5 per cent of a run): larger tree nodes (240 against 92 bytes) and the conservative opening test.
+- Accounting: AREPO books its connectivity repair under "dynamic" and the cell-tree construction under "ngbtreebuild";
+  GADGET-4 books the corresponding work under "findpoints" and "treegrav". Comparisons must sum these timers.
+
+29.5 Changes (results bitwise identical)
+----------------------------------------
+
+- The neighbour tree of the cells has its own allocation factor (`All.NgbTreeAllocFactor`, as in AREPO): GADGET-4's tree code
+  adapts the shared `All.TreeAllocFactor` to the last tree built, and the gravity tree and the cell tree, which need different
+  factors, made each other's allocation wrong in turn, so that most tree constructions were repeated (`voronoi::treeallocate()`
+  and `voronoi::treebuild()` in `mesh/mesh.h`). The cosmological box takes 1220.8 s instead of 1246.6 s; all snapshots are
+  bitwise identical.
+- `nearest_x()`, `nearest_y()` and `nearest_z()` are inline functions, so that the loops of `limit_gradients()` inline them
+  as AREPO's macros (`NEAREST_X`) are.
+- Verified: `wave_1d`, `gresho_2d`, `sedov_3d`, `scalar_refine_3d` and `alfven_wave_1d` bitwise identical to the M11b code, the
+  cosmological box bitwise identical, SPH regression bitwise identical.
+
+29.6 Memory
+-----------
+
+| problem, cells per rank | AREPO | GADGET-4 |
+|-------------------------|-------|----------|
+| current sheet 128^2 (2D), 4096 | 2355 bytes per cell | 2146 |
+| `sedov_3d` 32^3, 4096 | 3489 | 4198 |
+| `sedov_3d` 64^3, 65536 | 2447 | 3091 |
+
+Peak of the memory managed by each code's allocator (task 0, from `memory.txt`, without the input/output buffer and the
+generic communication buffer, which both take what is free), at the full synchronization point of the start. The data
+structures have nearly the same sizes (cell 496 against 472 bytes, particle 112 against 120, the points, tetrahedra, faces and
+connections of the mesh identical); the mesh arrays at the peak are the same. GADGET-4 needs more in 3D because it reserves
+more spare particle slots (1.67 times the particles per rank, `ALLOC_TOLERANCE`, against AREPO's 1.25) and because the
+generic communication buffers of the tree-based timestep walk are larger at the time of the peak. The resident memory of
+GADGET-4's ranks grows by 4.0 kB per cell between 16^3 and 64^3 cells.
+
+29.7 Two shared-memory islands with listener ranks
+--------------------------------------------------
+
+There is no cluster for a multi-node run (decision D8). GADGET-4's multi-node code paths (listener ranks that serve one-sided
+requests, communication between shared-memory islands) were exercised on this machine with
+`NUMBER_OF_MPI_LISTENERS_PER_NODE=2`, which splits the node into two islands: `sedov_3d` on 10 ranks (two islands of 5 ranks,
+one listener each, 8 ranks computing) runs, and all its snapshots are bitwise identical to the plain 8-rank run (40.5 s against
+39.9 s).
+
+29.8 Cost of drifting all particles with `LIGHTCONE`
+----------------------------------------------------
+
+With `LIGHTCONE`, all particles are drifted at every synchronization point (section 26.3). In `lightcone_3d` (4 ranks) the
+drifts take 3.5 s with the light-cone options and 3.1 s without (mesh; SPH: 3.5 and 2.8 s), of 793 s (mesh) and 388 s (SPH)
+in total: the extra drift costs less than 0.2 per cent; the runs take the same time within the noise.
+
+29.9 Options that change results (not done; for the user to decide)
+------------------------------------------------------------------
+
+- AREPO's force split (`RCUT=4.5`, a GADGET-4 option) for the mesh runs that are compared with AREPO, and in
+  `tools/arepo_to_gadget4.py` when AREPO's configuration has `PMGRID` but no `RCUT`: about 16 to 21 per cent less time in the
+  cosmological box (estimate); the forces change at the level of the force errors.
+- Porting AREPO's repair of the connectivity at domain decompositions (decision 4): not recommended. The from-scratch rebuild
+  costs about as much as AREPO's repair (less in 2D, up to about 7 per cent of the run more in the cosmological box), and the port would
+  change the order of insertion, hence the results at round-off level.
+- Weighting GADGET-4's domain cost function so that the cells are balanced at top-level steps (under `VORONOI`): about 1 to
+  2 per cent; changes the domains, hence the results at round-off level.
+
+Results-preserving improvements found but not made (small or delicate): skipping local tree nodes whose cells are all in the
+mesh during the ghost search after a domain decomposition (estimated 3 to 7 per cent in 3D runs with many decompositions; safe
+only right after a tree construction and with the periodic test restricted to the dimensions of the run); cheaper node tests
+and a compact node layout for the tree-based timestep walk (up to about 1 per cent); a redundant loop of
+`update_velocities()` (an upstream inefficiency, about 0.1 per cent).

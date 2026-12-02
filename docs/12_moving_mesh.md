@@ -262,6 +262,14 @@ round-off so strongly that AREPO's own runs on 4 and 8 ranks differ by
 first 0.2 time units the codes agree to round-off). With 256^2 cells
 GADGET-4 needs about 1.5 times AREPO's run time.
 
+**Performance.** Pinned to identical cores, the mesh hydrodynamics runs
+7 to 22 per cent faster than AREPO and scales alike from 1 to 8 ranks;
+a cosmological box with dark matter takes 1.4 times AREPO's time,
+because GADGET-4's gravity uses a larger short-range cut-off (`RCUT`)
+and more conservative node opening. A cell needs 2.1 kB of memory in
+2D and about 3 kB in 3D (AREPO 2.4 kB). Runs with several shared-memory
+islands and listener ranks give the same results as without them.
+
 AREPO shifts the whole box by a random vector at every domain
 decomposition when self-gravity is on, and then writes a wrong
 `CenterOfMass` field; it is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` for
