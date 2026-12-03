@@ -17,3 +17,17 @@ and SUBFIND at z = 3, 2, 1, 0.5 and 0.
   R200, of the M200 differences 0.02 to 0.05, of the central subhalo masses 0.04 to 0.08, of the gas fractions 0.002 to 0.007
   (AREPO against AREPO: 0.05 to 0.16 R200, 0.03 to 0.04, 0.03 to 0.06, 0.001 to 0.006). See section 26.2 of
   `documentation/moving_mesh_design.md`.
+
+Update of 2026-12-03 (user decisions, section 29.10 of the design document):
+
+- `Config.sh` has `RCUT=4.5`, AREPO's short-range cut-off of the TreePM force split (GADGET-4's default is 7.0;
+  `tools/arepo_to_gadget4.py` adds it to translated configurations with `PMGRID`). The run takes 1063 s on 8 ranks instead of
+  1238 s (AREPO 867 s).
+- `check.py`: the scatter is now AREPO's largest 6-rank-against-8-rank value over all outputs (decision 32), because AREPO's
+  two runs happen to agree unusually well at single outputs. Passed with `RCUT=4.5`.
+- `compare_fields.py <run directory>` (new) compares the matter distribution with AREPO's runs: power spectra of dark matter,
+  gas and all matter, volume- and mass-weighted density distributions, the thermal-energy distribution, projected density
+  images, and the mass functions of FoF groups, of M_Crit200 and of subhaloes, each against max(2 x AREPO's own 6-against-8-rank
+  value, a floor) (criteria in its docstring, fixed before the run). Passed at every output; every statistic at most 0.71 of
+  its limit; cross-correlation of the density fields with AREPO's at least 0.997 up to the particle Nyquist frequency. Plots are
+  written to `<run directory>/plots_fields/`.

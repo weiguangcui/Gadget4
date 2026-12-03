@@ -169,7 +169,7 @@ commit.
 | `time_integration/do_gravity_hydro.c`        | hooks in `time_integration/kicks.cc`      | M6        |
 | `mesh/refinement.c`, `criterion_*.c`         | `mesh/refinement.cc`, `criterion_*.cc`    | M7        |
 | `mesh/voronoi/voronoi_refinement.c`, `voronoi_derefinement.c` | same names, `.cc`        | M7        |
-| `domain/domain_DC_update.c`                  | not ported at first (section 6.3)         | M12?      |
+| `domain/domain_DC_update.c`                  | not ported (section 6.3); deferred (29.9) | later     |
 | `mesh/voronoi/voronoi_1d_spherical.c`        | not ported (D2: later)                    | M11       |
 | `hydro/scalars.c`                            | `hydro/scalars.cc` (advected fields, section 13.1) | M9 |
 | (none; GADGET-4's `cooling_sfr` is used)     | cell hooks in `mesh/mesh.cc`, `main/run.cc`, `data/simparticles.h` | M9 |
@@ -388,7 +388,9 @@ alone and finds all neighbours by ghost search. This is exactly AREPO's own path
 - Cost: more ghost-search iterations on steps with a domain decomposition. These are the steps
   where most cells are active anyway.
 - Between domain decompositions, particle indices are stable in GADGET-4, so the list stays valid.
-- If M12 shows this to be expensive, `domain_DC_update.c` is ported then.
+- If M12 shows this to be expensive, `domain_DC_update.c` is ported then. M12 measured it (section 29.4): about as expensive
+  as AREPO's repair, up to about 7 per cent of the run more in a cosmological box. **Deferred** by the user on 2026-12-03:
+  the port of `domain_DC_update.c` is kept for later (section 29.9).
 
 As implemented in M4 (`mesh/voronoi/voronoi_dynamic_update.cc`):
 
@@ -879,6 +881,7 @@ footprint. Measured in M12 (section 29.6): 2.1 kB per cell in 2D, 3.1 to 4.2 kB 
 | 23 | Group finding at an output: no extra domain decomposition before FoF (AREPO's `fof_fof()` makes one); the mesh, the neighbour tree and the connectivity list are freed before FoF and SUBFIND and the mesh is built again after them, without the connectivity list (AREPO keeps the list through its domain decomposition) (M10, section 26.1) | GADGET-4's group finders move the particles between tasks and give them back in their order themselves; the connectivity is dropped at every domain decomposition anyway (item 1) | runs with and without FoF differ by amplified round-off, as AREPO's do (section 26.7) |
 | 24 | `REFINEMENT_HIGH_RES_GAS`: AREPO's uses of the high-resolution gas mass in its own SUBFIND density estimate (low-resolution gas skipped) and in its star formation (stars of low-resolution gas get the softening type of particle type 3) are not ported (M11, section 27.3) | GADGET-4's SUBFIND and star formation are used (decision 9) | none for adiabatic runs; in zoom runs with GADGET-4's SUBFIND, low-resolution gas enters the density estimate |
 | 25 | MHD (M11b, section 28): `RIEMANN_HLLD` without `MHD` is refused with an explicit message (AREPO's build fails there, because its HLLD solver reads the magnetic field of the states); AREPO's magnetic-field properties of subhaloes (`SubhaloBfldHalo`, `SubhaloBfldDisk`) and the sums of the Powell source terms that AREPO prints with `VERBOSE` are not ported; the offset of a new cell from its parent, along which a split extrapolates the magnetic field, is taken from GADGET-4's integer positions | a configuration AREPO cannot build; GADGET-4's SUBFIND is used (decision 9); integer positions | none for valid configurations; the offset differs from AREPO's at round-off level |
+| 26 | Domain decomposition with `VORONOI` (decision 34, section 29.10): in the decomposition of the simulation (not those of SUBFIND or of the light-cone particles) the gas is balanced by the number of cells; GADGET-4's per-time-bin counts of active gas are not balanced, and without `SELFGRAVITY` neither are its per-time-bin gravity counts (which then only count active cells). AREPO balances one weighted sum of gravity work, particle number and per-time-bin hydro work | user decision: gas follows the dark matter, and the cells are the hydrodynamical load | results change at round-off level (other domains); hydrodynamics without gravity 9 to 14 per cent faster, the cosmological box unchanged within 1.5 per cent. With `HIERARCHICAL_GRAVITY`, the work of cells whose hydrodynamical time bin is below their gravity bin is in no per-bin cost |
 
 
 17. Decisions
@@ -891,7 +894,7 @@ Confirmed by the user on 2026-11-10:
 3. Force a cell's gravity time bin down to its hydro time bin when gravity is not hierarchical, as
    AREPO does (section 4).
 4. Drop the connectivity at each domain decomposition instead of porting `domain_DC_update.c`
-   (section 6.3).
+   (section 6.3). Revisited in M12 (section 29.4); the port is deferred by the user's decision of 2026-12-03 (kept for later).
 5. Make `TREE_BASED_TIMESTEPS` an option under `VORONOI`, as in AREPO (section 9).
 6. Decisions D1 to D8 of `TODO_proposed.md`: the defaults in brackets.
 7. `VORONOI` and SPH exclude each other (section 3.1).
@@ -949,6 +952,15 @@ Decided by the user on 2026-11-24:
 31. MHD is ported as a milestone of its own (M11b) after M11, with AREPO's `alfven_wave_1d` and `current_sheet_2d` as gates
     (compared with AREPO). M11 ports `REFINEMENT_HIGH_RES_GAS`, `ONEDIMS_SPHERICAL` and `OPTIMIZE_MEMORY_USAGE`. This
     replaces the earlier rule that AREPO's MHD examples are not used as tests.
+
+Decided by the user on 2026-12-03 (after M12, section 29.10):
+
+32. `cosmo_box_adiabatic_3d`, `check.py`: AREPO's scatter is its largest 6-rank-against-8-rank value over all outputs, used at
+    every output (before: the value at that output, which is unusually small at single outputs).
+33. Runs with `PMGRID` that are compared with AREPO use AREPO's force split, `RCUT=4.5` (`tools/arepo_to_gadget4.py` adds it;
+    `examples/cosmo_box_adiabatic_3d`).
+34. With `VORONOI`, the domain decomposition balances the gas by the number of cells (section 16, item 26).
+35. Porting AREPO's repair of the connectivity at domain decompositions (decision 4) is deferred and kept for later.
 
 Still a proposal:
 
@@ -2111,13 +2123,14 @@ With `LIGHTCONE`, all particles are drifted at every synchronization point (sect
 drifts take 3.5 s with the light-cone options and 3.1 s without (mesh; SPH: 3.5 and 2.8 s), of 793 s (mesh) and 388 s (SPH)
 in total: the extra drift costs less than 0.2 per cent; the runs take the same time within the noise.
 
-29.9 Options that change results (not done; for the user to decide)
-------------------------------------------------------------------
+29.9 Options that change results (as proposed at the end of M12; decided on 2026-12-03, see 29.10)
+---------------------------------------------------------------------------------------------
 
 - AREPO's force split (`RCUT=4.5`, a GADGET-4 option) for the mesh runs that are compared with AREPO, and in
   `tools/arepo_to_gadget4.py` when AREPO's configuration has `PMGRID` but no `RCUT`: about 16 to 21 per cent less time in the
   cosmological box (estimate); the forces change at the level of the force errors.
-- Porting AREPO's repair of the connectivity at domain decompositions (decision 4): not recommended. The from-scratch rebuild
+- Porting AREPO's repair of the connectivity at domain decompositions (decision 4): **deferred by the user (2026-12-03), kept for
+  later**. The from-scratch rebuild
   costs about as much as AREPO's repair (less in 2D, up to about 7 per cent of the run more in the cosmological box), and the port would
   change the order of insertion, hence the results at round-off level.
 - Weighting GADGET-4's domain cost function so that the cells are balanced at top-level steps (under `VORONOI`): about 1 to
@@ -2128,3 +2141,36 @@ mesh during the ghost search after a domain decomposition (estimated 3 to 7 per 
 only right after a tree construction and with the periodic test restricted to the dimensions of the run); cheaper node tests
 and a compact node layout for the tree-based timestep walk (up to about 1 per cent); a redundant loop of
 `update_velocities()` (an upstream inefficiency, about 0.1 per cent).
+
+29.10 After M12: the user's decisions of 2026-12-03
+--------------------------------------------------
+
+- **Force split** (decision 33): `RCUT=4.5` in `examples/cosmo_box_adiabatic_3d` and in configurations translated from AREPO with
+  `PMGRID`. The cosmological box takes 1063 s on 8 ranks instead of 1238 s (gravity tree 327 s instead of 504 s); AREPO 867 s.
+- **Domain balance** (decision 34, deviation 26): the hydrodynamical runs without gravity become faster (`sedov_3d` 39.0 to
+  33.7 s on 8 ranks; current sheet 128^2 63.2 to 57.4 s on 4 ranks and 36.1 to 31.5 s on 8); the cosmological box is unchanged
+  within the noise (1221 to 1238 s with `RCUT=7`). All checkers of the regression (`gresho_2d`, `yee_2d`, `wave_1d`,
+  `shocktube_double_1d`, `sedov_3d`, `sedov_refine_3d`, `scalar_advection_2d`, `scalar_refine_3d`, `evrard_3d`,
+  `polytrope_3d`, `zeldovich_3d`, `sedov_highres_3d`, `alfven_wave_1d`) pass; `gresho_2d` and `yee_2d` agree with AREPO to
+  4e-12 and 6e-13; the SPH regression is bitwise identical.
+- **Connectivity repair** (decision 35): deferred.
+- **Consistency of the cosmological box with AREPO** (`RCUT=4.5`, new domain balance, 8 ranks). The group checker `check.py`
+  failed with the scatter of each single output at z = 1 only: median group offset 0.107 R200 against the limit 0.1, which there
+  is the floor because AREPO's 6- and 8-rank runs agree to 0.048 (0.12 to 0.16 at the other outputs); the run with `RCUT=7` and
+  the new domain balance fails it in the same way (0.112), the M10 run with the old balance did not (0.061), so it is the
+  chaotic scatter of the group centres. With the scatter envelope over all outputs (decision 32) all three runs pass. The new
+  comparison `compare_fields.py` (criteria fixed before the run, corrected after a review before it was evaluated) passes at
+  every output; each statistic is at most the given fraction of its limit:
+
+| statistic | GADGET-4 against AREPO 8 ranks | AREPO 6 against 8 ranks | largest fraction of the limit |
+|-----------|-------------------------------|-------------------------|-------------------------------|
+| power spectrum of dark matter / gas / all matter (rms of P/P_A8 - 1 up to the particle Nyquist frequency) | 0.001-0.011 / 0.003-0.016 / 0.002-0.010 | 0.001-0.013 / 0.002-0.005 / 0.000-0.012 | 0.38 / 0.54 / 0.32 |
+| density distribution of dark matter (L1) | 0.002-0.004 | 0.001-0.004 | 0.12 |
+| density distribution of the cells, volume- / mass-weighted (L1) | 0.004-0.022 / 0.011-0.035 | 0.002-0.026 / 0.009-0.035 | 0.45 / 0.49 |
+| thermal-energy distribution, mass-weighted (L1) | 0.017-0.044 | 0.016-0.043 | 0.67 |
+| projected density, dark matter / gas (mean dlog10) | 0.0005-0.008 / 0.002-0.020 | 0.0003-0.007 / 0.002-0.018 | 0.16 / 0.41 |
+| N(>M) of FoF groups / M_Crit200 / subhaloes (in sqrt(N)) | 1-1.4 / 1-1.0 / 1-1.4 | 1-1.2 / 1-1.3 / 1-1.2 | 0.56 / 0.51 / 0.71 |
+
+  The density fields of GADGET-4 and AREPO are correlated with r >= 0.997 up to the particle Nyquist frequency (AREPO against
+  itself r >= 0.999). The gas power spectrum differs from AREPO's by up to 1.6 per cent at the smallest scales, three times
+  AREPO's own scatter but below the floor of 3 per cent; all other statistics are within AREPO's scatter.

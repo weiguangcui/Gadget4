@@ -268,6 +268,10 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - Compare wall-clock time and memory per cell with AREPO on the same problem.
   - Measure strong scaling.
   - Do one multi-node run, which exercises the listener ranks.
+- [ ] **Later (deferred by the user on 2026-12-03).** Port AREPO's repair of the connectivity at domain decompositions
+  (`domain/domain_DC_update.c`, decision 4): it would replace the rebuild of the connectivity from scratch after each domain
+  decomposition, which M12 measured at about AREPO's cost (up to about 7 per cent of a cosmological run more); it changes the
+  order of point insertion, hence results at round-off level. See design document sections 6.3, 29.4 and 29.9.
 
 AREPO examples that do not exercise the mesh: `cosmo_box_gravity_only_3d`, `cosmo_zoom_gravity_only_3d`
 and `isolated_galaxy_collisionless_3d` (dark matter only). `polytrope_1d_spherical` needs `ONEDIMS_SPHERICAL`.
@@ -858,3 +862,25 @@ Progress on 2026-11-22:
 - Open for the user: AREPO's force split (`RCUT=4.5`) for the compared mesh runs; decision 4 (recommendation: keep);
   domain cost weighting under `VORONOI`.
 - M12 done.
+
+### After M12: user decisions of 2026-12-03
+
+- Cosmological box with AREPO's force split (`RCUT=4.5`, also added by `tools/arepo_to_gadget4.py` when AREPO's configuration has
+  `PMGRID` and no `RCUT`), with a new comparison `compare_fields.py` (extra-examples and examples/cosmo_box_adiabatic_3d):
+  projected density images, density PDFs of dark matter and gas, the thermal-energy PDF, mass functions (FoF, M_Crit200,
+  subhaloes), power spectra (dark matter, gas, all matter). Criteria fixed before the run with `RCUT=4.5`: for every output and
+  statistic, d(GADGET-4, AREPO 8 ranks) <= max(2 d(AREPO 6 ranks, AREPO 8 ranks), floor); floors: power spectra 0.03 (rms of
+  P/P_A8 - 1 up to the particle Nyquist frequency), PDFs 0.03 (L1 of the normalized histograms), images 0.05 (mean |dlog10
+  Sigma|), mass functions 2.0 (largest deviation of N(>M) in units of sqrt(N_A8)).
+- Porting AREPO's repair of the connectivity at domain decompositions (decision 4): deferred.
+- Domain decomposition with the mesh: cells are balanced by their number (the per-time-bin counts of active cells, and without
+  self-gravity the per-time-bin gravity counts, are no longer balanced in the decomposition of the simulation).
+- Results (design section 29.10): `RCUT=4.5`: cosmological box 1063 s (before 1238 s; AREPO 867 s). Domain balance by cell
+  number: hydrodynamics without gravity 9 to 14 per cent faster, cosmological box unchanged within 1.5 per cent; regression
+  checkers all pass, `gresho_2d`/`yee_2d` agree with AREPO to 4e-12/6e-13, SPH regression bitwise identical.
+- `compare_fields.py` reviewed (two reviewers, two sceptics) before the run was evaluated; corrected (mass functions on both
+  mass lists, out-of-range values kept, guard for missing snapshots). Passed at every output; every statistic at most 0.71 of
+  its limit; gas power spectrum up to 1.6 per cent off (AREPO's scatter 0.5 per cent, floor 3 per cent).
+- `check.py` failed only the group-offset limit at z = 1 (0.107 against 0.1; AREPO's pair 0.048 there, 0.12 to 0.16 elsewhere;
+  the RCUT=7 run with the new balance also fails, 0.112). User decision 32 (2026-12-03): the scatter is AREPO's largest
+  6-against-8-rank value over all outputs. Then all three GADGET-4 runs pass.

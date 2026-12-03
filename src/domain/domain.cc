@@ -229,6 +229,22 @@ void domain<simparticles>::domain_find_total_cost(void)
       HydroCostPerListedTimeBin[n] = 0.0;
     }
 
+#ifdef VORONOI
+  /* moving mesh (M12, user decision of 2026-12-03): in the decomposition of the simulation, the gas enters the balance through
+   * the number of cells (NormFactorLoadSph below), not through the numbers of cells active in the balanced time bins; without
+   * self-gravity, the per-bin gravity costs, which are then only the numbers of active particles, are left out as well. The
+   * decompositions of SUBFIND (COLL_SUBFIND, SERIAL_SUBFIND) and of the light-cone particles are unchanged; FoF works on the
+   * decomposition of the simulation. */
+  const bool balance_hydro_bins = (Mode != STANDARD);
+#ifdef SELFGRAVITY
+  const bool balance_grav_bins = true;
+#else
+  const bool balance_grav_bins = (Mode != STANDARD);
+#endif
+#else
+  const bool balance_hydro_bins = true, balance_grav_bins = true;
+#endif
+
   for(int i = 0; i < Tp->NumPart; i++)
     {
       if(Tp->P[i].GravCost == 0)
@@ -238,14 +254,14 @@ void domain<simparticles>::domain_find_total_cost(void)
         {
           int bin = ListOfTimeBinsToBeBalanced[n];
 
-          if(bin >= Tp->P[i].TimeBinGrav)
+          if(balance_grav_bins && bin >= Tp->P[i].TimeBinGrav)
             {
               GravCostPerListedTimeBin[n] += Tp->P[i].GravCost;
               if(MaxGravCostPerListedTimeBin[n] < Tp->P[i].GravCost)
                 MaxGravCostPerListedTimeBin[n] = Tp->P[i].GravCost;
             }
 
-          if(Tp->has_hydro_data(i))
+          if(balance_hydro_bins && Tp->has_hydro_data(i))
             {
               if(bin >= Tp->P[i].getTimeBinHydro())
                 HydroCostPerListedTimeBin[n] += 1.0;

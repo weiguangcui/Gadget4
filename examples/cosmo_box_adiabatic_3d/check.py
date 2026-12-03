@@ -22,6 +22,11 @@ SUBFIND run on the fly at every output (z = 3, 2, 1, 0.5, 0). Works on AREPO and
    envelope; the 6-rank run is ~/mm-reference/arepo-351aa81/arepo/run/scatter/cosmo_box_adiabatic_3d_np6, or
    AREPO_SCATTER_RUN), and b is reported but not tested (a single FoF bridge between two groups reorders the sorted list;
    the matched pairs of c test the masses).
+   Changed by the user's decision of 2026-12-03 (decision 32), after the run with RCUT=4.5 and the domain balance by cell
+   number failed only the position limit of c at z = 1 (0.107 against 0.1), where AREPO's 6- and 8-rank runs happen to
+   agree to 0.048 while they differ by 0.12 to 0.16 at the other outputs: the scatter is now AREPO's largest 6-rank-against-
+   8-rank value over all outputs compared (for the matched fraction its smallest value), used at every output; the limits
+   are max(limit above, 2 x that envelope) as before.
 
 usage: python3 check.py <simulation directory> [True|False (plots)]
 """
@@ -163,6 +168,33 @@ reference = arepo_reference_run(simulation_directory, "cosmo_box_adiabatic_3d")
 scatter = arepo_scatter_run()
 if os.path.realpath(scatter) == os.path.realpath(simulation_directory):
     scatter = None
+
+# AREPO's scatter envelope over all outputs (decision 32): the largest value of each quantity of AREPO's 6-rank run against its
+# 8-rank run over the outputs at which the runs are compared (for the matched fraction the smallest)
+envelope = None
+if scatter is not None and reference is not None:
+    for n in range(len(snaps)):
+        fr = os.path.join(reference, "output", "fof_subhalo_tab_%03d.hdf5" % n)
+        fs = os.path.join(scatter, "output", "fof_subhalo_tab_%03d.hdf5" % n)
+        if not (os.path.exists(fr) and os.path.exists(fs)):
+            continue
+        r = load(reference, n)
+        rbig = np.nonzero(r["GroupLenType"][:, 1] >= MIN_DM)[0] if r["ngroups"] > 0 else np.array([], dtype=int)
+        if len(rbig) < 5:
+            continue
+        sc = compare(load(scatter, n), r)
+        if envelope is None:
+            envelope = dict(sc)
+        else:
+            envelope["dn"] = max(envelope["dn"], sc["dn"])
+            envelope["matched"] = min(envelope["matched"], sc["matched"])
+            for k in ("pos", "m200", "fgas", "submass", "subfgas"):
+                envelope[k] = max(envelope[k], sc[k])
+    if envelope is not None:
+        print("AREPO's scatter envelope over all outputs (6 ranks against 8): massive groups differ by up to %d, matched at least "
+              "%.3f, |dpos|/R200 %.4f, |dM200|/M200 %.4f, |df_gas| %.4f, subhalo |dM|/M %.4f, |d f_gas,bound| %.4f" %
+              (envelope["dn"], envelope["matched"], envelope["pos"], envelope["m200"], envelope["fgas"], envelope["submass"],
+               envelope["subfgas"]))
 for n in range(len(snaps)):
     a = load(simulation_directory, n)
     big = np.nonzero(a["GroupLenType"][:, 1] >= MIN_DM)[0] if a["ngroups"] > 0 else np.array([], dtype=int)
@@ -191,16 +223,17 @@ for n in range(len(snaps)):
     scat = None
     if scatter is not None and os.path.exists(os.path.join(scatter, "output", "fof_subhalo_tab_%03d.hdf5" % n)):
         scat = compare(load(scatter, n), r)
-        lim["ngroups_abs"] = max(lim["ngroups_abs"], 2 * scat["dn"])
-        lim["matched"] = min(LIM["matched"], 1 - 2 * (1 - scat["matched"]))
+    if envelope is not None:
+        lim["ngroups_abs"] = max(lim["ngroups_abs"], 2 * envelope["dn"])
+        lim["matched"] = min(LIM["matched"], 1 - 2 * (1 - envelope["matched"]))
         for k in ("pos", "m200", "fgas", "submass", "subfgas"):
-            lim[k] = max(LIM[k], 2 * scat[k])
+            lim[k] = max(LIM[k], 2 * envelope[k])
     ok_a = q["dn"] <= lim["ngroups_abs"]
     ok_c = q["matched"] >= lim["matched"] and q["pos"] < lim["pos"] and q["m200"] < lim["m200"] and q["fgas"] < lim["fgas"]
     ok_d = q["nsub"] > 0 and q["submass"] < lim["submass"] and q["subfgas"] < lim["subfgas"]
     print("\t AREPO: groups %d, massive groups %d" % (r["ngroups"], len(rbig)))
     if scat is not None:
-        print("\t AREPO 6 ranks against AREPO 8 ranks (scatter): massive groups %d / %d, top-10 %.4f, matched %.3f, |dpos|/R200 %.4f, "
+        print("\t AREPO 6 ranks against AREPO 8 ranks at this output: massive groups %d / %d, top-10 %.4f, matched %.3f, |dpos|/R200 %.4f, "
               "|dM200|/M200 %.4f, |df_gas| %.4f, subhalo |dM|/M %.4f, |d f_gas,bound| %.4f" %
               (scat["nbig"], scat["nrbig"], scat["top10"], scat["matched"], scat["pos"], scat["m200"], scat["fgas"], scat["submass"],
                scat["subfgas"]))

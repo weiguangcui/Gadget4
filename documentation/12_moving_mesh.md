@@ -263,10 +263,16 @@ first 0.2 time units the codes agree to round-off). With 256^2 cells
 GADGET-4 needs about 1.5 times AREPO's run time.
 
 **Performance.** Pinned to identical cores, the mesh hydrodynamics runs
-7 to 22 per cent faster than AREPO and scales alike from 1 to 8 ranks;
-a cosmological box with dark matter takes 1.4 times AREPO's time,
-because GADGET-4's gravity uses a larger short-range cut-off (`RCUT`)
-and more conservative node opening. A cell needs 2.1 kB of memory in
+7 to 22 per cent faster than AREPO and scales alike from 1 to 8 ranks
+(and 9 to 14 per cent faster again since the domain decomposition
+balances the cells by their number). A cosmological box with dark
+matter takes 1.2 times AREPO's time with AREPO's force split
+(`RCUT=4.5`, which the comparison runs and `tools/arepo_to_gadget4.py`
+use) and 1.4 times with GADGET-4's default, because GADGET-4's gravity
+then uses a larger short-range cut-off and in any case more
+conservative node opening. Its matter distribution (power spectra,
+density distributions, images, mass functions) agrees with AREPO's
+within AREPO's own scatter between rank counts. A cell needs 2.1 kB of memory in
 2D and about 3 kB in 3D (AREPO 2.4 kB). Runs with several shared-memory
 islands and listener ranks give the same results as without them.
 

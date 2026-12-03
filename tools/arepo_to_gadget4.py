@@ -12,6 +12,8 @@ documentation/moving_mesh_design.md, section 14:
 - Run-time switches of AREPO that are compile-time options in GADGET-4 (CoolingOn, StarformationOn,
   PeriodicBoundariesOn) are checked against the configuration and dropped.
 - Parameters that only GADGET-4 has get the value that reproduces AREPO's behaviour (e.g. Hubble from the units).
+- With PMGRID, the option RCUT=4.5 (AREPO's short-range cut-off of the TreePM force split; GADGET-4's default is 7.0) is
+  added unless AREPO's Config.sh sets RCUT.
 
 The script stops with an error for every option or parameter it does not know, and for settings that GADGET-4
 cannot reproduce (e.g. reflective boundaries), instead of silently dropping them.
@@ -97,6 +99,10 @@ def translate_config(arepo_cfg, template):
             have.add(name)
     if "PERIODIC" not in have:
         out.insert(1, ("PERIODIC", None, "periodic box (AREPO's default; required by VORONOI)"))
+    if "PMGRID" in have and "RCUT" not in have:
+        # AREPO's short-range cut-off of the TreePM force split (main/allvars.h; GADGET-4's default is 7.0); user decision
+        # of 2026-12-03 for the runs compared with AREPO
+        out.append(("RCUT", "4.5", "AREPO's short-range cut-off of the TreePM force split (added by arepo_to_gadget4.py)"))
     if errors:
         raise SystemExit("Config.sh cannot be translated:\n  " + "\n  ".join(errors))
     return out

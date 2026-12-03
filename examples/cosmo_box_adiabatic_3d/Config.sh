@@ -11,6 +11,7 @@ TREE_BASED_TIMESTEPS                     # non-local timestep criterion (take 's
 SELFGRAVITY                              # gravitational intraction between simulation particles/cells
 NSOFTCLASSES=2                           # Number of different softening values to which particle types can be mapped.
 PMGRID=64                                # Enables particle mesh; number of cells used for grid in each dimension
+RCUT=4.5                                 # AREPO's short-range cut-off of the TreePM force split (added by arepo_to_gadget4.py)
 DOUBLEPRECISION=1                        # Mode of double precision
 OUTPUT_IN_DOUBLEPRECISION                # snapshot files will be written in double precision
 FOF                                      # enable FoF output
