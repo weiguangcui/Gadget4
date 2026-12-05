@@ -316,8 +316,16 @@
 #error "VORONOI cannot be used together with LEAN"
 #endif
 
-#if defined(RANDOMIZE_DOMAINCENTER)
-#error "VORONOI cannot be used together with RANDOMIZE_DOMAINCENTER"
+/* the random shift of the box (needed by PLACEHIGHRESREGION; user decision of 2026-12-03) works with cells: the mesh code takes
+ * positions without the shift (intpos_to_pos()), and the connectivity list is dropped at each domain decomposition, where the
+ * shift changes. Not with the 1D mesh, which orders the cells by their integer coordinates, and not with open gravity in the
+ * periodic box, whose distances are those inside the unshifted box. */
+#if defined(RANDOMIZE_DOMAINCENTER) && defined(ONEDIMS)
+#error "VORONOI: RANDOMIZE_DOMAINCENTER is not available in 1D (ONEDIMS)"
+#endif
+
+#if defined(RANDOMIZE_DOMAINCENTER) && defined(GRAVITY_NOT_PERIODIC)
+#error "VORONOI: RANDOMIZE_DOMAINCENTER cannot be combined with GRAVITY_NOT_PERIODIC"
 #endif
 
 /* VORONOI and SPH exclude each other: none of the SPH options may be set */
@@ -407,6 +415,12 @@
 /* the spherically symmetric 1D mesh (AREPO's ONEDIMS_SPHERICAL); its self-gravity is the monopole of the cells */
 #if defined(ONEDIMS_SPHERICAL) && !defined(ONEDIMS)
 #error "ONEDIMS_SPHERICAL requires ONEDIMS"
+#endif
+
+/* AREPO's spherical 1D mesh works only as a static mesh (its example uses VORONOI_STATIC_MESH): with a moving mesh, AREPO and the
+ * port both stop with a negative timestep in the first step (checked after M12, design document section 30) */
+#if defined(ONEDIMS_SPHERICAL) && !defined(VORONOI_STATIC_MESH)
+#error "ONEDIMS_SPHERICAL requires VORONOI_STATIC_MESH (as in AREPO, the spherical 1D mesh does not work as a moving mesh)"
 #endif
 
 #if defined(ONEDIMS_SPHERICAL) && (defined(PMGRID) || defined(FMM) || defined(GRAVITY_NOT_PERIODIC))

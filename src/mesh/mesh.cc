@@ -116,7 +116,8 @@ void voronoi::mesh_init(void)
 #endif
 
   /* GADGET-4: the global number of cells is counted anew. (With GENERATE_GAS_IN_ICS, upstream GADGET-4 counts the generated
-   * gas twice, once in advance when the initial conditions are read or made and once when the gas is generated.) */
+   * gas twice, once in advance when the initial conditions are read or made and once when the gas is generated; with cells,
+   * init() now counts the totals anew right after the gas is generated, so this is a check.) */
   long long totnumgas;
   sumup_large_ints(1, &Tp->NumGas, &totnumgas, D->Communicator);
   if(totnumgas != Tp->TotNumGas)

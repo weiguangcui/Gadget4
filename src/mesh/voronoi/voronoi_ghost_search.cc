@@ -779,7 +779,14 @@ int voronoi::ngb_treefind_ghost_search(tessellation *T, MyDouble searchcenter[3]
 
                   for(i = 0; i < 3; i++)
                     {
+#ifdef RANDOMIZE_DOMAINCENTER
+                      /* in the coordinates of the cells, i.e. without the random shift of the box, as intpos_to_pos() gives
+                       * them (integer wrap-around maps the centre into the box; a box may extend beyond its faces, which the
+                       * tests below with the images of the search region handle) */
+                      double center = ((MyIntPosType)(current->center[i] - Tp->CurrentShiftVector[i])) * Tp->FacIntToCoord;
+#else
                       double center = current->center[i] * Tp->FacIntToCoord;
+#endif
 
                       range_min[i] = center + current->center_offset_min[i] * Tp->FacIntToCoord;
                       range_max[i] = center + current->center_offset_max[i] * Tp->FacIntToCoord;

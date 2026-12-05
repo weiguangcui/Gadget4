@@ -20,14 +20,19 @@ and SUBFIND at z = 3, 2, 1, 0.5 and 0.
 
 Update of 2026-12-03 (user decisions, section 29.10 of the design document):
 
-- `Config.sh` has `RCUT=4.5`, AREPO's short-range cut-off of the TreePM force split (GADGET-4's default is 7.0;
-  `tools/arepo_to_gadget4.py` adds it to translated configurations with `PMGRID`). The run takes 1063 s on 8 ranks instead of
-  1238 s (AREPO 867 s).
+- Force split: with `RCUT=4.5` (AREPO's default short-range cut-off) the run takes 1063 s on 8 ranks instead of 1238 s
+  (AREPO 867 s). This was a measurement of speed only (decision 33, revised the same day): `Config.sh` keeps GADGET-4's default
+  `RCUT=7`, and AREPO's runs for the comparison set `RCUT=7` too (`arepo/run/variants/cosmo_box_adiabatic_3d_rcut7`, 967 s on
+  8 ranks; 6-rank run for AREPO's scatter in `arepo/run/scatter/cosmo_box_adiabatic_3d_rcut7_np6`).
 - `check.py`: the scatter is now AREPO's largest 6-rank-against-8-rank value over all outputs (decision 32), because AREPO's
-  two runs happen to agree unusually well at single outputs. Passed with `RCUT=4.5`.
+  two runs happen to agree unusually well at single outputs. Passed with `RCUT=4.5` against AREPO's default runs. With
+  `RCUT=7` in both codes, limit a as first defined failed at z = 0.5 (18 massive groups against AREPO's 15, limit 2; two of the
+  extra groups are matched groups just above the threshold of 100 dark-matter particles). Since the user's decision of
+  2026-12-05 (decision 39), limit a compares the number with the range between AREPO's numbers of groups with at least 110
+  and at least 90 particles; with it the `RCUT=7` run passes (section 30.4 of the design document).
 - `compare_fields.py <run directory>` (new) compares the matter distribution with AREPO's runs: power spectra of dark matter,
   gas and all matter, volume- and mass-weighted density distributions, the thermal-energy distribution, projected density
   images, and the mass functions of FoF groups, of M_Crit200 and of subhaloes, each against max(2 x AREPO's own 6-against-8-rank
   value, a floor) (criteria in its docstring, fixed before the run). Passed at every output; every statistic at most 0.71 of
-  its limit; cross-correlation of the density fields with AREPO's at least 0.997 up to the particle Nyquist frequency. Plots are
+  its limit (with `RCUT=7` in both codes: at most 0.73); cross-correlation of the density fields with AREPO's at least 0.997 up to the particle Nyquist frequency. Plots are
   written to `<run directory>/plots_fields/`.

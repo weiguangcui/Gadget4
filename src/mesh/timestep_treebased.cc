@@ -286,7 +286,13 @@ class tbtsdata_comm : public generic_comm<tbtsdata_in, tbtsdata_out, voronoi, do
 
                     for(int i = 0; i < 3; i++)
                       {
+#ifdef RANDOMIZE_DOMAINCENTER
+                        /* without the random shift of the box, as intpos_to_pos() gives the position of the target (see
+                         * ngb_treefind_ghost_search()) */
+                        double center = ((MyIntPosType)(current->center[i] - Tp->CurrentShiftVector[i])) * Tp->FacIntToCoord;
+#else
                         double center = current->center[i] * Tp->FacIntToCoord;
+#endif
 
                         range_min[i] = center + current->center_offset_min[i] * Tp->FacIntToCoord;
                         range_max[i] = center + current->center_offset_max[i] * Tp->FacIntToCoord;

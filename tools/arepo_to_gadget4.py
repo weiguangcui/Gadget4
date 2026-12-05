@@ -12,8 +12,17 @@ documentation/moving_mesh_design.md, section 14:
 - Run-time switches of AREPO that are compile-time options in GADGET-4 (CoolingOn, StarformationOn,
   PeriodicBoundariesOn) are checked against the configuration and dropped.
 - Parameters that only GADGET-4 has get the value that reproduces AREPO's behaviour (e.g. Hubble from the units).
-- With PMGRID, the option RCUT=4.5 (AREPO's short-range cut-off of the TreePM force split; GADGET-4's default is 7.0) is
-  added unless AREPO's Config.sh sets RCUT.
+- RCUT is translated as given; without it GADGET-4 uses its default of 7.0 (AREPO's is 4.5): AREPO runs that are compared
+  with GADGET-4 set RCUT=7 in their Config.sh.
+- PLACEHIGHRESREGION adds RANDOMIZE_DOMAINCENTER (which GADGET-4 needs for it) and HRPMGRID = GRIDBOOST * PMGRID (AREPO's size
+  of the high-resolution grid; GRIDBOOST defaults to 2); ENLARGEREGION is dropped; HIERARCHICAL_GRAVITY with PMGRID adds
+  TREEPM_NOTIMESPLIT (GADGET-4's requirement).
+- ALLOW_DIRECT_SUMMATION without DIRECT_SUMMATION_THRESHOLD adds DIRECT_SUMMATION_THRESHOLD=3000, AREPO's default (GADGET-4's
+  is 500).
+- PLACEHIGHRESREGION gives a warning: GADGET-4 stops if the high-resolution particles span 1/8 of the box or more, which the
+  translator cannot check (it does not read the initial conditions).
+- ICFormat 1 or 2 adds GADGET2_HEADER: such files (AREPO's own, MUSIC's) have the 256-byte header of GADGET-2, which
+  GADGET-4 reads only with this option.
 
 The script stops with an error for every option or parameter it does not know, and for settings that GADGET-4
 cannot reproduce (e.g. reflective boundaries), instead of silently dropping them.
@@ -40,8 +49,14 @@ OPTION_MAP = {
     "NGB_TREE_DOUBLEPRECISION": None,
     "PROCESS_TIMES_OF_OUTPUTLIST": None,
     "VORONOI_DYNAMIC_UPDATE": None,
-    "DO_NOT_RANDOMIZE_DOMAINCENTER": None,  # GADGET-4 never shifts the box under VORONOI (design document, section 16)
+    "DO_NOT_RANDOMIZE_DOMAINCENTER": None,  # GADGET-4 shifts the box only with RANDOMIZE_DOMAINCENTER (design document, section 16)
+    "MULTIPLE_NODE_SOFTENING": None,  # GADGET-4's tree handles nodes with particles of different softening by itself
+    "ENLARGEREGION": None,  # GADGET-4 enlarges the high-resolution PM region by aligning it with its placing blocks
+    "OUTPUT_COORDINATES_IN_DOUBLEPRECISION": "OUTPUT_IN_DOUBLEPRECISION",
 }
+
+# AREPO options that are macros of GADGET-4's code without an entry in Template-Config.sh (defines_extra): kept as they are
+OPTION_KEEP = {"DIRECT_SUMMATION_THRESHOLD"}
 
 # AREPO options that GADGET-4 cannot reproduce (design document, sections 11 and 16)
 OPTION_UNSUPPORTED = {
@@ -83,7 +98,15 @@ def translate_config(arepo_cfg, template):
     out = [("VORONOI", None, "moving-mesh hydrodynamics (added by arepo_to_gadget4.py)")]
     have = {"VORONOI"}
     errors = []
+    gridboost = 2  # AREPO's default (gravity/pm/pm_nonperiodic.c)
     for name, value, comment in read_config(arepo_cfg):
+        if name == "GRIDBOOST":
+            gridboost = int(value)
+            continue
+        if name in OPTION_KEEP:
+            out.append((name, value, comment))
+            have.add(name)
+            continue
         if name in OPTION_UNSUPPORTED:
             errors.append("%s: %s" % (name, OPTION_UNSUPPORTED[name]))
             continue
@@ -99,10 +122,27 @@ def translate_config(arepo_cfg, template):
             have.add(name)
     if "PERIODIC" not in have:
         out.insert(1, ("PERIODIC", None, "periodic box (AREPO's default; required by VORONOI)"))
-    if "PMGRID" in have and "RCUT" not in have:
-        # AREPO's short-range cut-off of the TreePM force split (main/allvars.h; GADGET-4's default is 7.0); user decision
-        # of 2026-12-03 for the runs compared with AREPO
-        out.append(("RCUT", "4.5", "AREPO's short-range cut-off of the TreePM force split (added by arepo_to_gadget4.py)"))
+    # (RCUT: GADGET-4 keeps its default of 7.0; AREPO is run with RCUT=7 for the comparisons, user decision of 2026-12-03)
+    values = {name: value for name, value, comment in out}
+    if "PLACEHIGHRESREGION" in have:
+        # GADGET-4 places the high-resolution region with the random shift of the box; AREPO shifts the box by default
+        if "RANDOMIZE_DOMAINCENTER" not in have:
+            out.append(("RANDOMIZE_DOMAINCENTER", None, "required by PLACEHIGHRESREGION in GADGET-4 (added by arepo_to_gadget4.py)"))
+            have.add("RANDOMIZE_DOMAINCENTER")
+        # the same number of cells in the high-resolution FFT grid: AREPO's has GRIDBOOST * PMGRID, GADGET-4's HRPMGRID. (The
+        # regions they cover are sized differently, AREPO: ENLARGEREGION times the region plus margins of the short-range
+        # cut-off; GADGET-4: the smallest power-of-two block of at least 1.125 times the region. So the cell sizes differ.)
+        if "HRPMGRID" not in have and "PMGRID" in values:
+            out.append(("HRPMGRID", str(gridboost * int(values["PMGRID"])),
+                        "GRIDBOOST * PMGRID of AREPO's configuration (added by arepo_to_gadget4.py)"))
+        print("arepo_to_gadget4.py: WARNING: with PLACEHIGHRESREGION, GADGET-4 stops at the first domain decomposition if the "
+              "high-resolution particles span 1/8 of the box or more in any direction (domain_box.cc); AREPO has no such limit")
+    if "ALLOW_DIRECT_SUMMATION" in have and "DIRECT_SUMMATION_THRESHOLD" not in have:
+        # the defaults differ: AREPO 3000 (main/allvars.h), GADGET-4 500 (data/constants.h)
+        out.append(("DIRECT_SUMMATION_THRESHOLD", "3000", "AREPO's default; GADGET-4's is 500 (added by arepo_to_gadget4.py)"))
+    if "HIERARCHICAL_GRAVITY" in have and "PMGRID" in have and "TREEPM_NOTIMESPLIT" not in have:
+        # GADGET-4 allows hierarchical gravity with the PM force only without the time splitting of the force
+        out.append(("TREEPM_NOTIMESPLIT", None, "required by HIERARCHICAL_GRAVITY with PMGRID in GADGET-4 (added by arepo_to_gadget4.py)"))
     if errors:
         raise SystemExit("Config.sh cannot be translated:\n  " + "\n  ".join(errors))
     return out
@@ -181,8 +221,10 @@ def read_params(fname):
         s = line.split("%")[0].strip()
         if not s:
             continue
-        parts = s.split(None, 1)
-        params.append((parts[0], parts[1].strip() if len(parts) > 1 else ""))
+        parts = s.split()
+        # as AREPO's parameter reader (sscanf of two words), only the first word after the name is the value; the rest of the
+        # line is a comment (e.g. after ';')
+        params.append((parts[0], parts[1] if len(parts) > 1 else ""))
     return params
 
 
@@ -228,6 +270,10 @@ def translate_params(arepo_par, opts):
         out["Hubble"] = "%.8g" % (HUBBLE * float(out["UnitLength_in_cm"]) / float(out["UnitVelocity_in_cm_per_s"]))
     if "ErrTolThetaMax" not in out:
         out["ErrTolThetaMax"] = "1.0"
+    if "ActivePartFracForPMinsteadOfEwald" in allowed and "ActivePartFracForPMinsteadOfEwald" not in out:
+        # with TREEPM_NOTIMESPLIT or PLACEHIGHRESREGION: the fraction of active particles above which GADGET-4 uses TreePM instead
+        # of the tree with Ewald correction (only a choice of method for the same total force); the value of its documentation
+        out["ActivePartFracForPMinsteadOfEwald"] = "0.1"
     for name in sorted(allowed - set(out)):
         if not name.startswith("Softening"):
             errors.append("%s: required by GADGET-4, but not set in %s" % (name, arepo_par))
@@ -282,6 +328,9 @@ def main():
     template = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Template-Config.sh")
     opts = translate_config(os.path.join(src, "Config.sh"), template)
     params, dropped = translate_params(os.path.join(src, "param.txt"), opts)
+    if params.get("ICFormat") in ("1", "2") and "GADGET2_HEADER" not in [name for name, value, comment in opts]:
+        # initial conditions in AREPO's formats 1 and 2 have the 256-byte header of GADGET-2
+        opts.append(("GADGET2_HEADER", None, "ICFormat %s: GADGET-2 header (added by arepo_to_gadget4.py)" % params["ICFormat"]))
     warning = check_output_times(params)
     if warning:
         print("arepo_to_gadget4.py: WARNING: " + warning)

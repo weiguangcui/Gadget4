@@ -769,7 +769,9 @@ compiled, and the SPH options (`PRESSURE_ENTROPY_SPH`,
 options, `INITIAL_CONDITIONS_CONTAIN_ENTROPY`, `OUTPUT_ENTROPY`,
 `OUTPUT_CHANGEOFENTROPY`) may not be set. The option requires
 `PERIODIC` and `DOUBLEPRECISION=1`, and it cannot be combined with
-`LEAN` or `RANDOMIZE_DOMAINCENTER`. In 2D and 3D the code needs the
+`LEAN`; `RANDOMIZE_DOMAINCENTER` (and with it `PLACEHIGHRESREGION`)
+works with cells except in 1D and with `GRAVITY_NOT_PERIODIC`. In 2D
+and 3D the code needs the
 GMP library for exact geometric predicates. With `TWODIMS` or
 `ONEDIMS` the mesh is two- or one-dimensional. For the time being,
 `VORONOI` can also not be combined with `ISOTHERM_EQS`,
@@ -900,7 +902,9 @@ inner boundary is at the radius `CoreRadius`, the outer one at
 `BoxSize`; positions must lie between them. With `SELFGRAVITY`, the
 gravity of the cells is the spherically symmetric monopole of the
 enclosed mass plus `CoreMass` (no tree, no Ewald correction).
-Runs on one MPI rank, needs `FORCE_EQUAL_TIMESTEPS` (as `ONEDIMS`),
+Runs on one MPI rank, needs `FORCE_EQUAL_TIMESTEPS` (as `ONEDIMS`)
+and `VORONOI_STATIC_MESH` (the spherical mesh does not work as a moving
+mesh, in AREPO neither: both codes stop with the same negative timestep),
 and cannot be combined with `PMGRID`, `FMM`, `GRAVITY_NOT_PERIODIC`,
 `ALLOW_DIRECT_SUMMATION`, `FORCETEST`, refinement or star formation.
 

@@ -102,7 +102,7 @@ rounds a requested output time to the nearest multiple of the largest
 power-of-two step not larger than `MaxSizeTimestep`, while AREPO
 writes at the first synchronization point after it.
 
-Twenty-one examples are included: `examples/wave_1d` (AREPO's sound-wave
+Twenty-two examples are included: `examples/wave_1d` (AREPO's sound-wave
 test), `examples/shocktube_double_1d` (a periodic double shock tube
 that replaces AREPO's `shocktube_1d`, whose inflow/outflow boundaries
 are not ported), `examples/yee_2d` and `examples/gresho_2d` (AREPO's
@@ -120,8 +120,10 @@ in the periodic box of the cells), and `examples/cosmo_box_adiabatic_3d`
 `examples/mergertree_box_3d` (merger trees),
 `examples/polytrope_1d_spherical` (spherically symmetric 1D mesh),
 `examples/sedov_highres_3d` (refinement of high-resolution gas only),
-and `examples/alfven_wave_1d` and `examples/current_sheet_2d` (AREPO's
-MHD examples).
+`examples/alfven_wave_1d` and `examples/current_sheet_2d` (AREPO's
+MHD examples), and `examples/cosmo_zoom_adiabatic_3d` (a cosmological
+zoom simulation with gas, run without the high-resolution PM grid,
+whose full run takes about 13 hours on 8 ranks).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 
@@ -259,18 +261,20 @@ AREPO's checker with AREPO's errors; the two codes agree to round-off
 (`current_sheet_2d`) passes AREPO's checker; this problem amplifies
 round-off so strongly that AREPO's own runs on 4 and 8 ranks differ by
 20 per cent at the end, and GADGET-4 stays within that scatter (in the
-first 0.2 time units the codes agree to round-off). With 256^2 cells
-GADGET-4 needs about 1.5 times AREPO's run time.
+first 0.2 time units the codes agree to round-off). Timed under equal
+conditions (see below), GADGET-4 is faster than AREPO on this problem.
 
 **Performance.** Pinned to identical cores, the mesh hydrodynamics runs
 7 to 22 per cent faster than AREPO and scales alike from 1 to 8 ranks
 (and 9 to 14 per cent faster again since the domain decomposition
 balances the cells by their number). A cosmological box with dark
-matter takes 1.2 times AREPO's time with AREPO's force split
-(`RCUT=4.5`, which the comparison runs and `tools/arepo_to_gadget4.py`
-use) and 1.4 times with GADGET-4's default, because GADGET-4's gravity
-then uses a larger short-range cut-off and in any case more
-conservative node opening. Its matter distribution (power spectra,
+matter takes 1.2 to 1.3 times AREPO's time with the same force split
+in both codes (1.23 times with AREPO's default `RCUT=4.5`, 1.28 times
+with GADGET-4's default `RCUT=7`, which the examples, the translator
+and AREPO's comparison runs use wherever AREPO's configuration sets no
+`RCUT`): GADGET-4's gravity opens tree
+nodes more conservatively, and the mesh connectivity is rebuilt after
+each domain decomposition. Its matter distribution (power spectra,
 density distributions, images, mass functions) agrees with AREPO's
 within AREPO's own scatter between rank counts. A cell needs 2.1 kB of memory in
 2D and about 3 kB in 3D (AREPO 2.4 kB). Runs with several shared-memory
@@ -279,7 +283,8 @@ islands and listener ranks give the same results as without them.
 AREPO shifts the whole box by a random vector at every domain
 decomposition when self-gravity is on, and then writes a wrong
 `CenterOfMass` field; it is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` for
-the comparisons. GADGET-4 does not shift the box.
+the comparisons. GADGET-4 shifts the box only with
+`RANDOMIZE_DOMAINCENTER`, which these tests do not set.
 
 Two differences to AREPO were found with these tests and are
 described in `documentation/moving_mesh_design.md`: the tree walk of
@@ -312,7 +317,22 @@ Limitations                                                {#mm_limits}
   may be open, `GRAVITY_NOT_PERIODIC`, but not with `PMGRID`, FMM,
   comoving integration or a cosmological constant in physical
   coordinates; particles wrap at the faces of the box).
-- `ISOTHERM_EQS` is not available yet.
+- `ISOTHERM_EQS` and stretched boxes (`LONG_X_BITS` etc.) are not
+  available with cells (planned for later).
+- Self-gravity in 2D and in the plain 1D mesh has not been tested: the
+  gravity of GADGET-4 is three-dimensional (AREPO uses a 2D PM solver in
+  2D).
+- `RANDOMIZE_DOMAINCENTER` (and with it `PLACEHIGHRESREGION`) works with
+  cells, but not in 1D and not with `GRAVITY_NOT_PERIODIC`. As with SPH,
+  GADGET-4 stops if the particles that define the high-resolution region
+  of `PLACEHIGHRESREGION` span 1/8 of the box or more (AREPO has no such
+  limit). The shift changes the results as much as AREPO's own random
+  shift does (it changes the force errors at every domain decomposition).
+- `tools/arepo_to_gadget4.py` translates the settings of an AREPO run;
+  it adds what GADGET-4 needs beyond AREPO's options (for example
+  `RANDOMIZE_DOMAINCENTER` and `HRPMGRID` for zoom simulations,
+  `GADGET2_HEADER` for initial conditions in format 1 or 2) and takes
+  AREPO's default `DIRECT_SUMMATION_THRESHOLD` of 3000.
 - MHD: AREPO's magnetic-field properties of subhaloes are not available
   (GADGET-4's SUBFIND is used); with `ONEDIMS_SPHERICAL`, as in AREPO,
   the magnetic field has no geometric source terms.

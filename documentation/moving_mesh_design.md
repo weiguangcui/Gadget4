@@ -100,9 +100,11 @@ ones) stop the build unless:
   `INITIAL_CONDITIONS_CONTAIN_ENTROPY` and the SPH-only outputs (`OUTPUT_ENTROPY`,
   `OUTPUT_CHANGEOFENTROPY`, `OUTPUT_VISCOSITY_PARAMETER`).
 - `LEAN` is not set.
-- `RANDOMIZE_DOMAINCENTER` is not set. It shifts all integer positions by a random vector at every
-  domain decomposition; cell centres of mass and reflective walls would have to follow. This can be
-  lifted later.
+- `RANDOMIZE_DOMAINCENTER` was not allowed at first. It shifts all integer positions by a random vector at every
+  domain decomposition. Since 2026-12-03 (decision 36) it is allowed with cells, so that `PLACEHIGHRESREGION` can be used:
+  the mesh code takes positions without the shift (`intpos_to_pos()`), the connectivity list is dropped at every domain
+  decomposition anyway, and the two tree walks of the mesh that use node boxes (ghost search, tree-based timesteps) take
+  the node centres without the shift as well. Not in 1D and not with `GRAVITY_NOT_PERIODIC`.
 
 **`VORONOI` and SPH exclude each other (user requirement).** A binary contains exactly one hydro
 method. With `VORONOI` on, the SPH density loop, the SPH force loop, the artificial viscosity and the
@@ -265,9 +267,8 @@ Differences in order that need care:
   gravity bin (`update_timesteps_from_gravity`). GADGET-4 does gravity first and limits the hydro bin
   inside `assign_hydro_timesteps`. The result (hydro bin ≤ gravity bin) is the same. Without
   `HIERARCHICAL_GRAVITY`, AREPO additionally forces a cell's gravity bin down to its hydro bin, so
-  both are equal; GADGET-4 does not. **DECISION 3:** add this limit for cells under `VORONOI`
-  (recommended, faithful to AREPO; needs the hydro timestep to be evaluated before the gravity bin is
-  assigned), or accept gravity bin ≥ hydro bin for cells as GADGET-4's SPH does?
+  both are equal; GADGET-4 does not. Decision 3 (section 17): this limit is added for cells under
+  `VORONOI`, as in AREPO.
 - **Start-up.** AREPO's setup block before the loop (mesh, primitive variables, gradients, vertex
   velocities) is covered by GADGET-4's `init()` plus the first pass through the loop, because
   GADGET-4 starts its loop at the "second half" position. `init.cc` needs a mesh branch
@@ -300,6 +301,11 @@ places:
    (`set_integers_for_point`, `USEDBITS 52`) and the exact GMP predicates are unchanged.
 2. When positions are updated (drift, refinement, derefinement): displacements are converted with
    `pos_to_signedintpos` and added to `IntPos`.
+
+With `RANDOMIZE_DOMAINCENTER` (allowed since decision 36), `IntPos` holds the positions shifted by the random vector of the
+last domain decomposition, and `intpos_to_pos()` removes the shift, so that the mesh code sees the same coordinates at
+every step. Differences of integer positions are unaffected. The two tree walks of the mesh that compare node boxes with
+double positions (the ghost search and the tree-based timesteps) convert the node centres without the shift as well.
 
 Consequences:
 
@@ -449,6 +455,9 @@ AREPO's names are used only for quantities SPH does not have.
 - refinement: `MinimumEdgeDistance`, `SepVector[3]`, `MinNgbVolume`
 - physics: `Ne`, `Sfr`, `Metallicity`, `MassMetallicity`, `CoolHeat` (as today)
 - `FullGravAccel[3]` under `HIERARCHICAL_GRAVITY` (as today)
+- added in later milestones: `PScalars`, `PConservedScalars` (`PASSIVE_SCALARS`, M9); `HighResMass`, `HighResDensity`,
+  `AllowRefinement` (`REFINEMENT_HIGH_RES_GAS`, M11); `ShellHalfWidth` (`ONEDIMS_SPHERICAL`, M11, new in the port);
+  `B[3]`, `BConserved[3]`, `DivB`, `CurlB[3]` and the gradient `dB` (`MHD`, M11b)
 
 It also provides the small set of accessors that generic GADGET-4 code calls on `SphP`
 (`get_sound_speed()`, `get_Hsml()`, `get_pressure()`, `set_thermodynamic_variables()`), with
@@ -602,12 +611,13 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
 - **`TWODIMS`, `ONEDIMS`.** GADGET-4 defines `NUMDIMS` from these for the SPH kernels only. Under
   `VORONOI` they select `voronoi_2d.cc` / `voronoi_1d.cc`. Particles keep `z = 0` (and `y = 0`);
   the domain decomposition and tree work on such sets unchanged (confirmed in M1 with an SPH `ONEDIMS`
-  run of AREPO's `wave_1d` initial conditions on one rank). Gravity is
-  not supported in 1D/2D mesh runs, as in the AREPO examples. `ONEDIMS` runs require a single MPI
-  rank, as in AREPO.
+  run of AREPO's `wave_1d` initial conditions on one rank). Self-gravity in 2D and in the plain 1D
+  mesh is not refused but untested and not compared with AREPO (decision 37): GADGET-4's gravity is
+  three-dimensional, whereas AREPO uses a 2D PM solver in 2D; the spherical 1D mesh has its monopole
+  gravity (section 27.1). `ONEDIMS` runs require a single MPI rank, as in AREPO.
 - **Stretched boxes.** AREPO's `LONG_X/Y/Z` accept any factor; GADGET-4's `LONG_X_BITS` only powers
-  of two. No AREPO example uses them. Under `VORONOI`, GADGET-4's `LONG_*_BITS` semantics apply;
-  AREPO's `LONG_*` are not provided.
+  of two. No AREPO example uses them. With `VORONOI`, stretched boxes are refused (`data/constants.h`) and are on the list of
+  later work (decision 38); AREPO's `LONG_*` are not provided.
 - **Vacuum.** Isolated systems need background cells. Initial conditions must provide them; an
   `ADDBACKGROUNDGRID` port is in the "later" list.
 
@@ -684,8 +694,9 @@ GADGET-4's gravity solver is used as it is; cells are ordinary particles of type
   Merger trees rely on stable IDs. GADGET-4's star formation converts particles without creating new
   IDs; refinement is the only process that creates IDs (from `All.MaxID`), and derefinement removes
   cells; a new cell inherits the merger-tree fields of its parent (decision 25). Done in M10.
-- **`GENERATE_GAS_IN_ICS`.** Works unchanged: it creates type-0 particles offset from the dark
-  matter; the mesh is built from them at start-up.
+- **`GENERATE_GAS_IN_ICS`.** Creates type-0 particles offset from the dark matter, as in SPH; the mesh is built from them at
+  start-up. Under `VORONOI` the global numbers of gas cells and particles are counted anew after the generation, because
+  upstream GADGET-4 counts the generated gas twice (sections 24.1 and 30.2).
 
 
 14. Options and parameters
@@ -707,12 +718,16 @@ New compile-time options (all only meaningful with `VORONOI`):
 | `REFINEMENT_SPLIT_CELLS`, `REFINEMENT_MERGE_CELLS`, `REFINEMENT_VOLUME_LIMIT`, `JEANS_REFINEMENT=<n>` | yes | M7 |
 | `PASSIVE_SCALARS=<n>` | yes | M9 |
 | `OUTPUT_CENTER_OF_MASS`, `OUTPUT_VOLUME`, `OUTPUT_PRESSURE_GRADIENT`, `OUTPUT_DENSITY_GRADIENT`, `OUTPUT_VERTEX_VELOCITY`, `OUTPUT_SURFACE_AREA`, `OUTPUT_MESH_FACE_ANGLE`, `OUTPUT_CSND` | yes | as needed |
-| `DOUBLE_STENCIL`, `EXTENDED_GHOST_SEARCH`, `TETRA_INDEX_IN_FACE`, `OPTIMIZE_MESH_MEMORY_FOR_REFINEMENT` | yes | if needed |
+| `GRAVITY_NOT_PERIODIC` | yes (decision 21) | M9 |
+| `ONEDIMS_SPHERICAL`, `OPTIMIZE_MEMORY_USAGE`, `REFINEMENT_HIGH_RES_GAS` | yes | M11 |
+| `MHD`, `MHD_POWELL`, `MHD_POWELL_LIMIT_TIMESTEP`, `MHD_SEEDFIELD`, `RIEMANN_HLLD`, `OUTPUT_BFIELD_GRADIENT` | yes | M11b |
+| `DOUBLE_STENCIL`, `EXTENDED_GHOST_SEARCH`, `TETRA_INDEX_IN_FACE`, `OPTIMIZE_MESH_MEMORY_FOR_REFINEMENT` | yes | not ported (not needed by any test) |
 
 Options that exist in both codes and keep GADGET-4's implementation: `TWODIMS`, `ONEDIMS`, `GAMMA`,
-`ISOTHERM_EQS`, `SELFGRAVITY`, `HIERARCHICAL_GRAVITY`, `FORCE_EQUAL_TIMESTEPS`,
+`SELFGRAVITY`, `HIERARCHICAL_GRAVITY`, `FORCE_EQUAL_TIMESTEPS`,
 `ADAPTIVE_HYDRO_SOFTENING`, `EVALPOTENTIAL`, `PMGRID`, `COOLING`, `OUTPUT_PRESSURE`,
-`OUTPUT_DIVVEL`, `OUTPUT_CURLVEL`, `OUTPUT_VELOCITY_GRADIENT`, `GENERATE_GAS_IN_ICS`.
+`OUTPUT_DIVVEL`, `OUTPUT_CURLVEL`, `OUTPUT_VELOCITY_GRADIENT`, `GENERATE_GAS_IN_ICS`, `RANDOMIZE_DOMAINCENTER` (decision 36),
+`PLACEHIGHRESREGION`. `ISOTHERM_EQS` and the stretched boxes are refused with cells (later work, decision 38).
 
 AREPO → GADGET-4 name mapping used by the translator:
 
@@ -730,6 +745,14 @@ AREPO → GADGET-4 name mapping used by the translator:
 | `CoolingOn`, `StarformationOn`, `PeriodicBoundariesOn` | compile-time `COOLING`, `STARFORMATION`, `PERIODIC` |
 | `NumFilesWrittenInParallel` | `MaxFilesWithConcurrentIO` |
 | `TypeOfTimestepCriterion`, `MultipleDomains`, `ResubmitOn`, `ResubmitCommand` | (dropped) |
+| `MULTIPLE_NODE_SOFTENING`, `ENLARGEREGION` | (dropped; GADGET-4 has no such options) |
+| `OUTPUT_COORDINATES_IN_DOUBLEPRECISION` | `OUTPUT_IN_DOUBLEPRECISION` |
+| `GRIDBOOST` (default 2) with `PLACEHIGHRESREGION` | `HRPMGRID` = `GRIDBOOST` x `PMGRID` (the same number of cells; the regions covered, hence the cell sizes, differ) |
+| `ALLOW_DIRECT_SUMMATION` without `DIRECT_SUMMATION_THRESHOLD` | the same, plus `DIRECT_SUMMATION_THRESHOLD=3000`, AREPO's default (GADGET-4's is 500) |
+| `ICFormat` 1 or 2 | the same, plus `GADGET2_HEADER` (the files have GADGET-2's 256-byte header) |
+| `PLACEHIGHRESREGION` | the same, plus `RANDOMIZE_DOMAINCENTER`, which GADGET-4 requires for it (decision 36) |
+| `HIERARCHICAL_GRAVITY` with `PMGRID` | the same, plus `TREEPM_NOTIMESPLIT`, which GADGET-4 requires for it |
+| (no parameter) | `ActivePartFracForPMinsteadOfEwald` 0.1 where GADGET-4 registers it |
 
 New run-time parameters, AREPO names: `CellShapingSpeed`, `CellShapingFactor`,
 `CellMaxAngleFactor`, `MinimumDensityOnStartUp`, `LimitUBelowThisDensity`,
@@ -749,6 +772,8 @@ Registered in M2 (`data/allvars.cc`), with the conditions of AREPO's `io/paramet
 | `CellMaxAngleFactor` | not `VORONOI_STATIC_MESH`, with `REGULARIZE_MESH_FACE_ANGLE` | yes |
 | `ReferenceGasPartMass`, `TargetGasMassFactor`, `RefinementCriterion`, `DerefinementCriterion` | `REFINEMENT_SPLIT_CELLS` or `REFINEMENT_MERGE_CELLS` | no |
 | `MaxVolumeDiff`, `MinVolume`, `MaxVolume` | `REFINEMENT_VOLUME_LIMIT` | no |
+| `CoreRadius`, `CoreMass` (M11) | `ONEDIMS_SPHERICAL` | no |
+| `MHDSeedDir`, `MHDSeedValue` (M11b) | `MHD_SEEDFIELD` | yes |
 
 "Changeable on restart" follows AREPO's `io/restart.c`. The SPH parameter `ArtBulkViscConst` is not
 registered under `VORONOI` (AREPO has none). `JEANS_REFINEMENT` takes a value in AREPO's code (the
@@ -860,7 +885,7 @@ footprint. Measured in M12 (section 29.6): 2.1 kB per cell in 2D, 3.1 to 4.2 kB 
 | 2 | (withdrawn in M4) Periodic images derived from nearest-image arithmetic instead of shifted search centres | AREPO's default ghost search already takes the nearest image; its code is kept (section 6.2) | none |
 | 3 | Gravity, domain decomposition, time-bin assignment are GADGET-4's | scope | round-off to truncation-level differences where gravity is on |
 | 4 | (withdrawn in M5) Tree-based timestep walk is GADGET-4's implementation | AREPO's walk is ported instead, because the two differ (section 9) | none; see item 13 |
-| 5 | `LONG_X/Y/Z`, `CELL_CENTER_GRAVITY`, `GRAVITY_NOT_PERIODIC` not available at first | integer positions / gravity solver | affects only `galaxy_merger_star_formation_3d` (M9) |
+| 5 | `LONG_X/Y/Z`, `CELL_CENTER_GRAVITY`, `GRAVITY_NOT_PERIODIC` not available at first. `GRAVITY_NOT_PERIODIC` was ported in M9 (section 25.6); stretched boxes are on the list of later work (decision 38); `CELL_CENTER_GRAVITY` is not ported | integer positions / gravity solver | affects only `galaxy_merger_star_formation_3d` (M9) |
 | 6 | `REFLECTIVE_X/Y/Z` (reflective and inflow/outflow boundaries) not ported (section 11) | user decision: GADGET-4 has no such boundaries | `shocktube_1d`, `interacting_blastwaves_1d`, `mhd_shocktube_1d`, `noh_2d`, `noh_3d` cannot be repeated |
 | 7 | Output times: GADGET-4 rounds a requested output time to the nearest multiple of the largest power-of-two step not larger than `MaxSizeTimestep`; AREPO writes at the first synchronization point after it (M3) | GADGET-4's output scheduling is kept | snapshots of the two codes are at different times unless the output times are on that grid; `tools/arepo_to_gadget4.py` warns |
 | 8 | Extra domain decomposition at step 0 (GADGET-4 only): the mesh of that synchronization point is freed before it and built again after it (M3) | GADGET-4's loop; the decomposition reorders the cells | none (mesh of the same points; verified in M3: results equal to AREPO's to round-off) |
@@ -872,7 +897,7 @@ footprint. Measured in M12 (section 29.6): 2.1 kB per cell in 2D, 3.1 to 4.2 kB 
 | 14 | Periodic image of a neighbour from the connectivity list is determined from the present positions (section 6.3, M5) | GADGET-4's coordinates wrap at any time, AREPO's only at a domain decomposition | none |
 | 15 | First search radius of a cell from a tree estimate, without AREPO's density loop (section 6.2, M4) | the loop only saves search iterations in the first mesh | none |
 | 16 | `OUTPUT_CSND` works without `TREE_BASED_TIMESTEPS`; `OUTPUT_CURLVEL` takes the curl computed with the gradients (AREPO: when the snapshot is written); `voronoi_utils.c`, `write_voronoi_mesh()` and `utils/predicates.c` are not ported (M3 to M5) | not needed by the solver | none |
-| 17 | No random displacement of the box at domain decompositions. AREPO shifts all positions by a random vector at every domain decomposition when `SELFGRAVITY` is on in 3D (`do_box_wrapping()`, unless `DO_NOT_RANDOMIZE_DOMAINCENTER`); GADGET-4's equivalent, `RANDOMIZE_DOMAINCENTER`, cannot be combined with `VORONOI` (section 3.1) (M6) | cell centres of mass and the mesh would have to follow the shift | gravity tree errors are not decorrelated between steps. For comparisons AREPO is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` (section 22) |
+| 17 | Random displacement of the box: GADGET-4 does not shift the box unless `RANDOMIZE_DOMAINCENTER` is set (AREPO shifts all positions by a random vector at every domain decomposition when `SELFGRAVITY` is on in 3D, unless `DO_NOT_RANDOMIZE_DOMAINCENTER`). With cells, `RANDOMIZE_DOMAINCENTER` was refused at first and is allowed since decision 36 (2026-12-03; not in 1D, not with `GRAVITY_NOT_PERIODIC`); `CenterOfMass` is then written without the shift, unlike AREPO's (M6, M12) | the mesh code works in unshifted coordinates | without the option, gravity tree errors are not decorrelated between steps. For comparisons AREPO is run with `DO_NOT_RANDOMIZE_DOMAINCENTER` and GADGET-4 without the option (section 22); `PLACEHIGHRESREGION` needs it |
 | 18 | Refinement: new cells are inserted into GADGET-4's neighbour tree, which is allocated for `MaxPartSph` cells; the particle storage is not enlarged during the refinement step (AREPO: `domain_resize_storage()`), but a domain decomposition is requested for the next step when less than 10 per cent of it is free; the scratch arrays `trilist` and `volume` of the derefinement are movable blocks (M7) | GADGET-4's tree numbers its nodes after the particles; the storage lies in front of the tree and the mesh in memory | none, unless the cells that want to be split in one step do not fit into the free storage: then as many as fit are split, the others at their next active step (M8) |
 | 19 | Cooling and star formation are GADGET-4's (`cooling_sfr`), not AREPO's (`cooling/cooling.c`, `star_formation/`), also for cells; the hydrodynamical timestep is limited with the star formation rate stored by GADGET-4's model (AREPO recomputes it, `get_starformation_rate()`) (M9) | user decision of 2026-11-10 (section 17, decision 9) | the cooling functions are the same algorithm (Katz et al. 1996); the star-formation models differ: AREPO spawns stars of the target mass from cells above twice the target mass when refinement is on and uses its own density and temperature thresholds, GADGET-4's model converts whole cells. AREPO's `cosmo_box_star_formation_3d` and `galaxy_merger_star_formation_3d` cannot be reproduced |
 | 20 | With `STARFORMATION`, the metallicity of GADGET-4's model is an advected scalar of the cells (M9) | public AREPO has no metals; without advection, metals would not move with the gas | none for AREPO's tests |
@@ -957,10 +982,28 @@ Decided by the user on 2026-12-03 (after M12, section 29.10):
 
 32. `cosmo_box_adiabatic_3d`, `check.py`: AREPO's scatter is its largest 6-rank-against-8-rank value over all outputs, used at
     every output (before: the value at that output, which is unusually small at single outputs).
-33. Runs with `PMGRID` that are compared with AREPO use AREPO's force split, `RCUT=4.5` (`tools/arepo_to_gadget4.py` adds it;
-    `examples/cosmo_box_adiabatic_3d`).
+33. (Revised the same day.) `RCUT=4.5` was used only to measure the speed with AREPO's force split. Runs that are compared with
+    AREPO use the same `RCUT` in both codes: GADGET-4's default of 7 where AREPO's configuration does not set it (AREPO's runs
+    then set `RCUT=7` in their `Config.sh`); the translator and the examples keep GADGET-4's default. A value that AREPO's
+    configuration sets is translated as given (5.5 in the zoom simulation).
 34. With `VORONOI`, the domain decomposition balances the gas by the number of cells (section 16, item 26).
 35. Porting AREPO's repair of the connectivity at domain decompositions (decision 4) is deferred and kept for later.
+36. `PLACEHIGHRESREGION` is allowed with cells, with the random shift of the box (`RANDOMIZE_DOMAINCENTER`), which GADGET-4 needs
+    for it; the translator maps the zoom configuration of `cosmo_zoom_adiabatic_3d` (section 30).
+37. 2D and plain 1D meshes with self-gravity are not compared with AREPO (no need); they remain untested and are documented as
+    such (GADGET-4 applies its 3D gravity to the sheet or line of cells, AREPO a 2D PM solver in 2D).
+38. `ISOTHERM_EQS` and stretched boxes stay refused with cells and are put on the list of later work.
+
+Decided by the user on 2026-12-05 (section 30):
+
+39. `cosmo_box_adiabatic_3d`, `check.py`, limit a: the number of massive groups (at least 100 dark-matter particles) is
+    compared with the range between AREPO's numbers of groups with at least 110 and at least 90 particles (the threshold
+    changed by the criterion's 10 per cent); the distance outside that range must not exceed the limit of a, which is
+    unchanged. (The run with `RCUT=7` in both codes had 18 groups against AREPO's 15 at z = 0.5; AREPO has 18 groups with at
+    least 90 particles there.)
+40. The zoom simulation `cosmo_zoom_adiabatic_3d` is run without the high-resolution PM grid in both codes (no
+    `PLACEHIGHRESREGION`, `ENLARGEREGION`, `GRIDBOOST`; AREPO with `DO_NOT_RANDOMIZE_DOMAINCENTER`), because GADGET-4 stops
+    with `PLACEHIGHRESREGION` when the high-resolution region spans 1/8 of the box or more (30.5).
 
 Still a proposal:
 
@@ -1354,7 +1397,8 @@ AREPO shifts the box randomly at every domain decomposition when self-gravity is
 `CenterOfMass` without undoing the shift, so that its `CenterOfMass` field is wrong in gravity runs by a constant
 vector (found because AREPO failed `polytrope_3d`, whose checker uses `CenterOfMass`). The AREPO reference runs of
 both tests are therefore made with `DO_NOT_RANDOMIZE_DOMAINCENTER` (`run_variant_both.py --arepo-only`, run
-directories `arepo/run/variants/<test>_norand`). GADGET-4 never shifts the box under `VORONOI`.
+directories `arepo/run/variants/<test>_norand`). GADGET-4 shifts the box only with `RANDOMIZE_DOMAINCENTER`, which was
+refused with cells until decision 36 (section 30) and is not set in these tests.
 
 | Test | AREPO | GADGET-4 | Comparison |
 |------|-------|----------|------------|
@@ -1452,8 +1496,9 @@ Done 2026-11-20.
 The comoving terms of AREPO's solver were ported with the solver (M3 to M7) and are unchanged. `mesh_init()` no longer
 stops cosmological runs with gas. It now counts the cells anew at start-up: with `GENERATE_GAS_IN_ICS`, upstream
 GADGET-4 counts the generated gas twice (in advance, when the initial conditions are read or made by N-GenIC, and again
-when the gas is generated); the wrong count was only used in tests for "any gas". `tools/arepo_to_gadget4.py` drops
-AREPO's `DO_NOT_RANDOMIZE_DOMAINCENTER` (GADGET-4 never shifts the box under `VORONOI`), so that test definitions can
+when the gas is generated); the wrong count of cells was only used in tests for "any gas" (the total of all particles, also
+counted twice, was corrected after M12, section 30.2). `tools/arepo_to_gadget4.py` drops AREPO's
+`DO_NOT_RANDOMIZE_DOMAINCENTER` (GADGET-4 shifts the box only with `RANDOMIZE_DOMAINCENTER`), so that test definitions can
 carry it for AREPO. Refinement now splits as many cells as fit into the free storage and leaves the others for their
 next active step (section 16, item 18), instead of stopping the run.
 
@@ -1638,7 +1683,8 @@ safety box of the tree walk, `gravtree/gwalk.cc`; direct summation, `gravity/gra
 `FORCETEST`, `gravity/grav_forcetest.cc`), and the Ewald correction is off (`gravity/gravity.cc`, `main/begrun.cc`,
 `grav_forcetest.cc`). All changes are behind `#ifdef GRAVITY_NOT_PERIODIC`. AREPO's `GRAVITY_NEAREST_X(x) = x` does the
 same. The approach needs no tree change, because GADGET-4's root node covers exactly the box and is always opened, so that
-no node straddles a face (`RANDOMIZE_DOMAINCENTER` and `LONG_X_BITS` stay excluded under `VORONOI`). `PMGRID` and FMM are
+no node straddles a face (`LONG_X_BITS` stays excluded under `VORONOI`, and `RANDOMIZE_DOMAINCENTER` with
+`GRAVITY_NOT_PERIODIC`). `PMGRID` and FMM are
 refused (the periodic PM and the FMM's Ewald terms would need their own changes; GADGET-4's non-periodic PM cannot work in a
 filled periodic integer range), and so is comoving integration (AREPO's 'big sphere' term is not ported).
 `GRAVITY_TALLBOX` is now refused with `VORONOI`, because it makes the shared distance function non-periodic in one
@@ -1875,7 +1921,8 @@ no Ewald tables are computed (`FORCETEST` and `ALLOW_DIRECT_SUMMATION`, whose di
 active cells without the gravitational constant, are refused). New in the port: the half-width of a shell is stored with the faces (`ShellHalfWidth`), because the port's
 cell radius (`get_cell_radius()`, used for the timestep, adaptive softening and FoF) knows only the cell data, while
 AREPO's reads the faces of the mesh; the values are the same. One MPI rank, `FORCE_EQUAL_TIMESTEPS`; `PMGRID`, `FMM` and
-`GRAVITY_NOT_PERIODIC` are refused.
+`GRAVITY_NOT_PERIODIC` are refused. Since the coverage tests after M12 (section 30.3), `VORONOI_STATIC_MESH` is required: run
+as a moving mesh, AREPO's `polytrope_1d_spherical` stops in both codes with the same negative timestep.
 
 27.2 `OPTIMIZE_MEMORY_USAGE`
 ----------------------------
@@ -2003,8 +2050,10 @@ AREPO by 1e-6 at t = 0.03 and 1.2e-2 at t = 0.25.
 28.5 Points for the next milestones
 -----------------------------------
 
-- `current_sheet_2d` takes about 1.5 times AREPO's time on 4 ranks; the ghost search and the exchanges of cell data and
-  fluxes are three times slower than AREPO's (M12).
+- `current_sheet_2d` took about 1.5 times AREPO's time in the 4-rank gate runs; the ghost search and the exchanges of cell
+  data and fluxes looked three times slower than AREPO's (for M12). M12 measured both codes under equal conditions (pinned
+  to the same cores, nothing else running): the current sheet at 128^2 takes 64.0 s against AREPO's 68.8 s on 4 ranks
+  (section 29.2); the gate runs had not been made under equal conditions.
 
 
 29. M12: performance
@@ -2145,8 +2194,10 @@ and a compact node layout for the tree-based timestep walk (up to about 1 per ce
 29.10 After M12: the user's decisions of 2026-12-03
 --------------------------------------------------
 
-- **Force split** (decision 33): `RCUT=4.5` in `examples/cosmo_box_adiabatic_3d` and in configurations translated from AREPO with
-  `PMGRID`. The cosmological box takes 1063 s on 8 ranks instead of 1238 s (gravity tree 327 s instead of 504 s); AREPO 867 s.
+- **Force split** (decision 33, revised the same day): with `RCUT=4.5` the cosmological box takes 1063 s on 8 ranks instead of
+  1238 s (gravity tree 327 s instead of 504 s); AREPO 867 s. This was a measurement of speed only: the examples and the
+  translator keep GADGET-4's `RCUT=7`, and AREPO's runs that are compared with GADGET-4 set `RCUT=7` as well (section 30.4;
+  AREPO with `RCUT=7` takes 967 s, so GADGET-4 needs 1.28 times AREPO's time with the same force split).
 - **Domain balance** (decision 34, deviation 26): the hydrodynamical runs without gravity become faster (`sedov_3d` 39.0 to
   33.7 s on 8 ranks; current sheet 128^2 63.2 to 57.4 s on 4 ranks and 36.1 to 31.5 s on 8); the cosmological box is unchanged
   within the noise (1221 to 1238 s with `RCUT=7`). All checkers of the regression (`gresho_2d`, `yee_2d`, `wave_1d`,
@@ -2154,7 +2205,8 @@ and a compact node layout for the tree-based timestep walk (up to about 1 per ce
   `polytrope_3d`, `zeldovich_3d`, `sedov_highres_3d`, `alfven_wave_1d`) pass; `gresho_2d` and `yee_2d` agree with AREPO to
   4e-12 and 6e-13; the SPH regression is bitwise identical.
 - **Connectivity repair** (decision 35): deferred.
-- **Consistency of the cosmological box with AREPO** (`RCUT=4.5`, new domain balance, 8 ranks). The group checker `check.py`
+- **Consistency of the cosmological box with AREPO** (`RCUT=4.5` in GADGET-4 and AREPO's default 4.5, new domain balance,
+  8 ranks; with `RCUT=7` in both codes see section 30.4). The group checker `check.py`
   failed with the scatter of each single output at z = 1 only: median group offset 0.107 R200 against the limit 0.1, which there
   is the floor because AREPO's 6- and 8-rank runs agree to 0.048 (0.12 to 0.16 at the other outputs); the run with `RCUT=7` and
   the new domain balance fails it in the same way (0.112), the M10 run with the old balance did not (0.061), so it is the
@@ -2172,5 +2224,172 @@ and a compact node layout for the tree-based timestep walk (up to about 1 per ce
 | N(>M) of FoF groups / M_Crit200 / subhaloes (in sqrt(N)) | 1-1.4 / 1-1.0 / 1-1.4 | 1-1.2 / 1-1.3 / 1-1.2 | 0.56 / 0.51 / 0.71 |
 
   The density fields of GADGET-4 and AREPO are correlated with r >= 0.997 up to the particle Nyquist frequency (AREPO against
-  itself r >= 0.999). The gas power spectrum differs from AREPO's by up to 1.6 per cent at the smallest scales, three times
+  itself r >= 0.999). The gas power spectrum differs from AREPO's by up to 1.6 per cent (rms of P/P_A8 - 1 up to the particle Nyquist frequency), three times
   AREPO's own scatter but below the floor of 3 per cent; all other statistics are within AREPO's scatter.
+
+30. After M12: coverage of the options, second batch of decisions (2026-12-03)
+==============================================================================
+
+An audit after M12 went through every option of `Template-Config.sh` that can be combined with `VORONOI`, and every option of
+AREPO's examples, and asked which test exercises it. Options without a test were either tested now (30.3), refused (30.2),
+or left to the user, who decided on 2026-12-03 (decisions 33 revised, 36 to 38) and on 2026-12-05 (decisions 39, 40).
+
+30.1 Decisions
+--------------
+
+- Zoom simulations: `PLACEHIGHRESREGION` with cells, with the random shift of the box that GADGET-4 requires for it
+  (decision 36; 30.2, 30.5).
+- 2D and plain 1D meshes with self-gravity are not compared with AREPO (decision 37).
+- `ISOTHERM_EQS` and stretched boxes go to the list of later work (decision 38).
+- Force split: runs compared with AREPO use the same `RCUT` in both codes, GADGET-4's 7 unless AREPO's configuration sets a
+  value; `RCUT=4.5` was a measurement of speed only (decision 33, revised; 30.4).
+- Limit a of the group checker of the cosmological box counts against AREPO's numbers above 90 and 110 particles (decision 39;
+  30.4).
+- The zoom simulation is run without the high-resolution PM grid in both codes (decision 40; 30.5).
+
+30.2 Changes
+------------
+
+- **`RANDOMIZE_DOMAINCENTER` with cells** (decision 36, deviation 17). The mesh code reads positions through
+  `intpos_to_pos()`, which removes the shift, and the connectivity list is dropped at every domain decomposition anyway, so
+  only two places had to change: the ghost search (`voronoi_ghost_search.cc`) and the tree-based timesteps
+  (`timestep_treebased.cc`) compare node boxes with double positions and now convert the node centres without the shift.
+  The other uses of integer positions in `src/mesh/` and `src/hydro/` take differences, or compare integer positions with
+  node centres in the same frame (refinement, `gas_ngb_search.h`). Refused in 1D (the 1D mesh orders the cells by `IntPos`)
+  and with `GRAVITY_NOT_PERIODIC` (its gravity needs a root node aligned with the box, section 25.6).
+- **Translator** (`tools/arepo_to_gadget4.py`) for zoom configurations: `GRIDBOOST` (default 2) gives `HRPMGRID` =
+  `GRIDBOOST` x `PMGRID`, the same number of cells (the regions the grids cover are sized differently: AREPO takes
+  `ENLARGEREGION` times the region plus margins of the short-range cut-off, GADGET-4 the smallest power-of-two block of at
+  least 1.125 times the region, so the cell sizes differ); `PLACEHIGHRESREGION` adds `RANDOMIZE_DOMAINCENTER` and a warning
+  about GADGET-4's limit of the region to less than 1/8 of the box (30.5); `HIERARCHICAL_GRAVITY` with `PMGRID` adds
+  `TREEPM_NOTIMESPLIT` (GADGET-4 requires it; AREPO splits the PM force in time also with hierarchical gravity);
+  `ActivePartFracForPMinsteadOfEwald` gets 0.1 where GADGET-4 registers it; `MULTIPLE_NODE_SOFTENING` and `ENLARGEREGION` are
+  dropped (GADGET-4 has neither: it always uses the softenings of the mass components of a node and enlarges the
+  high-resolution region by a fixed factor); `OUTPUT_COORDINATES_IN_DOUBLEPRECISION` becomes `OUTPUT_IN_DOUBLEPRECISION`;
+  `DIRECT_SUMMATION_THRESHOLD` is kept, and set to AREPO's default of 3000 when AREPO's configuration has
+  `ALLOW_DIRECT_SUMMATION` without it (GADGET-4's default is 500; found by the review of these changes). Parameter values are read as AREPO reads them (the first word after the name, so that
+  trailing comments do not end up in the value). The `RCUT=4.5` that the translator added after M12 is removed (decision 33).
+- **`ONEDIMS_SPHERICAL` requires `VORONOI_STATIC_MESH`.** Run as a moving mesh, AREPO's `polytrope_1d_spherical` stops in
+  both codes with the same negative timestep: the spherical mesh does not work as a moving mesh in AREPO either.
+- **Snapshot units** of cell fields as in AREPO's `io/io_fields.c`: `Pressure` scales as a^-3 (the cell pressure is
+  computed from the comoving density and the specific energy; the SPH pressure, from the entropy, scales as a^(-3 gamma));
+  `VelocityDivergence` and `VelocityCurl` have units (before: none). Values unchanged.
+- **Generated gas counted twice** (upstream GADGET-4, found with the zoom): with `GENERATE_GAS_IN_ICS`, the totals
+  `TotNumGas` and `TotNumPart` are raised by the gas to be generated when the header of the initial conditions is read
+  (`snap_io::read_file_header()`; with N-GenIC's grid by `ngenic::create_grid()`), and again after the generation (`init()`,
+  upstream commit `6c19ea6`). M8 corrected `TotNumGas` in `mesh_init()`, after the first domain decomposition; `TotNumPart` stayed 1.5 times too large in the zoom (it
+  enters the choice between PM and Ewald forces with `TREEPM_NOTIMESPLIT`, the test for all particles active in
+  `kicks.cc`, the top-level tree of the domain decomposition and SUBFIND's group-size thresholds). Under `VORONOI` both totals
+  are now counted anew right after the generation; SPH unchanged. Besides the zoom, only the N-GenIC checks of M8 generate
+  their gas (section 24.3); the total of all particles was too large there as well. Neither is part of the regression.
+- **Translator**: initial conditions in AREPO's formats 1 and 2 (`ICFormat`) add `GADGET2_HEADER`; these files have the
+  256-byte header of GADGET-2, which GADGET-4 reads only with this option (found with the zoom, whose MUSIC initial
+  conditions have format 1).
+- **Restart files** store the flag of the refinement that requests a domain decomposition at the next step
+  (`NeedDomainDecomposition`, deviation 18). A restart in the step after the flag was set lost the request before; the
+  format of the restart files changes with refinement.
+
+30.3 Coverage tests (GADGET-4 against AREPO, same settings in both codes)
+--------------------------------------------------------------------------
+
+| test | what it covers | result |
+|------|----------------|--------|
+| `sedov_3d`, all output fields | `OUTPUT_*` options of the cells | at the first output (t = 0.01) all fields agree to 1e-11 to 1e-15 except two, explained below; at the end (t = 0.04) to 3e-7 or better (the gradients), the amplified round-off of this test (section 21) |
+| `sedov_3d` without `REGULARIZE_MESH_FACE_ANGLE` | `CellShapingFactor` branch of the mesh regularization | 3.8e-10 |
+| `sedov_refine_3d` with `REFINEMENT_VOLUME_LIMIT` | volume limits of refinement and derefinement | both checkers pass; cells at t = 0.04: 34,634 against AREPO's 34,654 (0.06 per cent); mass and energy conserved to round-off in both |
+| `yee_2d` with refinement and derefinement, target mass 12.5 and 37.5 times the mean initial cell mass | derefinement in 2D | no cell is refined in either code; cells at t = 10: 279 against AREPO's 286 / 95 against 97 (after 10 time units of a non-linear flow, cells close to the thresholds of the criteria decide differently in the two codes); mass and energy conserved exactly in both; the checker, which needs a fixed number of cells, cannot run in either code |
+| `yee_2d` with refinement and derefinement, target mass 0.25 times the mean initial cell mass | refinement in 2D | the 2,497 cells become 7,404 against AREPO's 7,400 at t = 10 (in GADGET-4, 807 of the cells that wanted to be split in the first step did not fit into the free storage and were split at the next step, deviation 18); mass and energy conserved exactly in both |
+| `polytrope_1d_spherical` as a moving mesh | `ONEDIMS_SPHERICAL` without static mesh | both codes stop with the same negative timestep: refused (30.2) |
+| `evrard_3d` with `HIERARCHICAL_GRAVITY`, `ALLOW_DIRECT_SUMMATION`, `ADAPTIVE_HYDRO_SOFTENING` | gravity options | density against AREPO 1.3e-3 (L1) at t = 0.4, as without the options (1.2e-3), with GADGET-4's `DIRECT_SUMMATION_THRESHOLD` of 500 as with AREPO's 3000 (1.31e-3 and 1.30e-3); time below |
+| `sedov_3d` with `RANDOMIZE_DOMAINCENTER` (4 ranks) | the random shift with cells | checker passes (density maximum 1.9e-9 from AREPO's); against the unshifted 8-rank run 4.2e-8 at the end, 3e-12 after the first output: the amplified round-off of different rank counts (section 21) |
+| `evrard_3d` with `RANDOMIZE_DOMAINCENTER` (4 ranks) | the random shift with self-gravity | checker passes (energy change 0.358 of E_pot(0) against AREPO's 0.355); against AREPO's run, which shifts the box too, density 1.6e-3 at t = 0.4 and 1.8e-2 at the end (unshifted pair: 1.2e-3 and 1.9e-2); the shift changes GADGET-4's results by as much as AREPO's (2.2e-3 and 2.8e-2 against 2.7e-3 and 2.9e-2) |
+| `cosmo_box_adiabatic_3d` with `RANDOMIZE_DOMAINCENTER` (8 ranks, `RCUT=7`) | the shift with PM gravity, refinement, FoF and SUBFIND | the run ends normally; against AREPO without shift, `compare_fields.py` fails at two outputs (thermal-energy distribution 0.044 at z = 3, volume-weighted density distribution 0.032 at z = 0; limits 0.03) and `check.py` fails limit c at z = 0.5 (median mass difference 0.086, limit 0.085). AREPO with its own random shift against AREPO without fails in the same way (thermal-energy distribution 0.043 at z = 3 and at z = 2, gas power spectrum 0.033 at z = 1; fewer FoF groups at z = 3, 43 against 48, GADGET-4 with shift 39); GADGET-4 with against without the shift: 0.040 at z = 3. The limits are built on AREPO's scatter between rank counts, which contains no shift: see below |
+| restart of `sedov_refine_3d` (2 ranks, stopped 3 times by `TimeLimitCPU`) | the new restart field | all 5 snapshots bitwise identical to the uninterrupted run (whether a restart fell on a step at which the refinement had asked for a domain decomposition is not recorded) |
+
+The shift in the cosmological box: it changes the tree geometry and the phase between the particle lattice and the PM grid at
+every domain decomposition (2472 times in this run), whereas all unshifted runs keep the phase of the initial lattice. The
+perturbation of the forces is therefore of the size of the force errors, much larger than the round-off by which runs on 6 and
+8 ranks differ, and the runs diverge further. At z = 3 the dark-matter power spectrum of both shifted runs lies below that of
+AREPO's unshifted run by the same amount between k = 3.4 and 13.4 h/Mpc (GADGET-4 0.977 to 0.996 of it, AREPO 0.969 to 0.996;
+AREPO on 6 ranks and GADGET-4 without shift 0.996 to 1.000), and the projected dark-matter densities differ by 0.009 (unshifted
+runs: 0.0003 to 0.0005). GADGET-4's shifted run differs from AREPO by the same amounts as AREPO's shifted run does; an independent
+review of the code paths (state that survives a domain decomposition, where the shift changes) found nothing that depends on
+the shift beyond the tree, the PM grid, the domains and the random-number sequence.
+
+The two fields of `sedov_3d` that differ: `NumFacesCell` counts faces of zero area on the initial lattice, where the
+tessellation is degenerate and the two codes resolve the ties differently (means 10.03 and 10.01 faces per cell at the first
+output, 11.07 in both at the end; the face areas agree); `SoundSpeed` is in AREPO the value of the last timestep calculation
+(`Csnd`), 7.5 per cent off its own sqrt(gamma P / rho) at the first output and 5.2 per cent at the end, while GADGET-4 writes the
+current value (deviation 16).
+
+The `ALLOW_DIRECT_SUMMATION` variant alone is refused by GADGET-4 itself (it needs `HIERARCHICAL_GRAVITY`).
+
+Time of the gravity options. GADGET-4 had run out of the 30 minutes in the first attempt (t = 0.53 of 1.6), which looked like a
+cost per step 16 times that of plain `evrard_3d`. Measured in isolation (8 ranks pinned to the same cores, to t = 0.2, without
+the start-up): plain 19 s, with `HIERARCHICAL_GRAVITY` 38 s, with `ADAPTIVE_HYDRO_SOFTENING` 249 s, with all three options
+299 s; AREPO with all three 242 s. The cost comes from AREPO's parameter `GasSoftFactor` = 0.01 of this variant: the softening
+of a cell is 0.01 of its radius, the gravitational timesteps are short, and every cell is active at every step in both codes
+(106 synchronization points to t = 0.2 instead of 17; all 19,432 cells are active at 72 of them in both codes, in plain
+`evrard_3d` at 9 of 17). Per step GADGET-4 needs 1.23 times AREPO's time, close to the 1.28 of
+the cosmological box: gravity 150 s against 104 s (of which 44 s waiting for other ranks), domain decomposition 20 s against
+7 s; the mesh costs the same (100 s against 94 s). Not included is the time booked as `misc`, mostly the start-up (80 to
+100 s), in which GADGET-4 computed its Ewald tables because the run directories were new (it keeps them in a file for later
+starts).
+
+30.4 Comparisons with `RCUT=7` in both codes
+--------------------------------------------
+
+AREPO was run again with `RCUT=7` (`arepo/run/variants/<test>_rcut7`, on 8 ranks; the 6-rank run of the cosmological box for
+AREPO's scatter in `arepo/run/scatter/cosmo_box_adiabatic_3d_rcut7_np6`).
+
+- `zeldovich_3d`: the checker passes; L1 of the density against AREPO 1.8e-4, 6.9e-4 and 4.5e-2 at z = 3, 1.5 and 0 (against
+  AREPO with its default 4.5: 9.3e-4, 2.7e-3 and 9.4e-2). With MHD: density 6.6e-4 at z = 1.5, magnetic field 7.9e-4 at
+  z = 1.5 and 0.12 at z = 0.
+- `cosmo_box_adiabatic_3d`, `compare_fields.py`: passes at every output, every statistic at most 0.73 of its limit. The
+  largest is the gas power spectrum at z = 1: rms of P/P_A8 - 1 up to the particle Nyquist frequency 2.2 per cent (AREPO's
+  6-rank run 1.2 per cent there, at most 1.45 per cent; floor 3 per cent); at the smallest scales (k = 11.8 to 13.4 h/Mpc)
+  GADGET-4's gas spectrum lies 3.8 to 4.2 per cent below AREPO's 8-rank run, AREPO's 6-rank run 1.8 to 2.3 per cent. The
+  other statistics are at most 0.67 of their limits.
+- `cosmo_box_adiabatic_3d`, `check.py`: criteria c and d pass at every output; criterion a as first defined failed at
+  z = 0.5: 18 massive groups (at least 100 dark-matter particles) against AREPO's 15, limit 2 (10 per cent or 2 groups, at
+  least twice AREPO's own scatter, which is 1 over all outputs). Two of the three extra groups are matched groups just across
+  the threshold (106 and 101 dark-matter particles in GADGET-4, 99 and 97 in AREPO; their M_Crit200 differ by 24 and 9 per
+  cent). AREPO has 15 groups with at least 110 and 18 with at least 90 particles there. With limit a as decided by the user
+  (decision 39: distance outside the range between AREPO's numbers above 110 and above 90 particles) the run passes at every
+  output (distances 0, 0, 1, 0, 0; limit 2).
+- Timing (8 ranks, pinned): GADGET-4 1238 s, AREPO 967 s.
+
+30.5 Zoom simulation (`examples/cosmo_zoom_adiabatic_3d`)
+---------------------------------------------------------
+
+The full run is on hold (about 13 hours; the user runs it on a server). The user's MUSIC initial conditions are `ics_zoom_l8`
+(128^3 background, levelmax 8: 84,456 high-resolution and 2,086,595 low-resolution particles) and `ics_zoom_l9` (levelmax 9,
+the example's resolution: 629,640 and 2,208,322); the planned file with a 32^3 background, `ics_zoom_min5_l8` (the default of
+`create.py`), was never produced (MUSIC stopped: "subgrid is larger than half the box").
+Found when the zoom was started in GADGET-4:
+
+- MUSIC writes format 1 with GADGET-2's header: the translator now adds `GADGET2_HEADER` (30.2).
+- The generated gas was counted twice (upstream; corrected under `VORONOI`, 30.2).
+- **GADGET-4 cannot run this zoom with `PLACEHIGHRESREGION`.** The high-resolution particles span 0.208 of the box (20,757
+  kpc/h in x; in `ics_zoom_l9` 0.206), and GADGET-4 stops at the first domain decomposition when they span 1/8 of the box or more
+  (`domain_find_type_extension()`, `domain/domain_box.cc`: "inappropriately big region selection"); it places the region
+  inside a power-of-two block of the top-level tree, with room for the random shift. AREPO has no such limit. This holds for
+  SPH as well; the translator now warns. The user decided (decision 40) to run the zoom without the high-resolution grid in
+  both codes: the test definition (`~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/Config.sh`, the original kept as
+  `Config.sh.with_highres_grid`) and `examples/cosmo_zoom_adiabatic_3d` were changed accordingly.
+
+Short run without the high-resolution grid in both codes (GADGET-4 without `PLACEHIGHRESREGION`, `RANDOMIZE_DOMAINCENTER`,
+`HRPMGRID`; AREPO without `PLACEHIGHRESREGION`, `ENLARGEREGION`, `GRIDBOOST`, with `DO_NOT_RANDOMIZE_DOMAINCENTER`), everything
+else as translated (gas from all dark matter, refinement of high-resolution gas only, hierarchical gravity with direct summation,
+adaptive softening, FoF, SUBFIND), 8 ranks, from z = 50 to a = 0.0202195 (8 full steps; `TimeMax` 1 in both codes, so that the
+time lines agree, stopped after the snapshot): the numbers of cells (2,171,051) and of cells that may be refined (84,456) are
+the same; nothing was refined or derefined yet; the high-resolution gas mass agrees to 8e-8. Mass and density of the cells
+(matched by position, the gas IDs of the codes differ) agree to 3e-8 and 7e-8 (L1), about the precision of AREPO's
+single-precision output (2e-8); the specific energy differs by 1.6e-6, the velocities of the cells by 2.9e-5, the dark-matter
+velocities by 2e-4 (high-resolution) and 2e-5 (low-resolution). Time per full step about 91 s in GADGET-4 and 82 s in AREPO (both with another job on the other
+cores of the machine).
+
+30.6 Not tested
+---------------
+
+2D and plain 1D meshes with self-gravity (decision 37); `ISOTHERM_EQS` and stretched boxes are refused (decision 38).

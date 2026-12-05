@@ -235,10 +235,18 @@ void sim::init(int RestartSnapNum)
             j++;
           }
 
+#ifdef VORONOI
+      /* the totals were already raised by the gas to be generated when the initial conditions were read
+       * (snap_io::read_file_header()) or made (ngenic::create_grid()); adding the generated gas again counts it twice, which
+       * the domain decomposition and the gravity solver would use: with cells, both totals are counted anew */
+      sumup_large_ints(1, &Sp.NumGas, &Sp.TotNumGas, Communicator);
+      sumup_large_ints(1, &Sp.NumPart, &Sp.TotNumPart, Communicator);
+#else
       long long countAll;
       sumup_large_ints(1, &count, &countAll, Communicator);
       Sp.TotNumGas += countAll;
       Sp.TotNumPart += countAll;
+#endif
 
       All.MassTable[0] = 0;
 

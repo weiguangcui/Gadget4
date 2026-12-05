@@ -11,8 +11,8 @@ cells, checked against the analytic Zel'dovich solution.
   z = 1. Start at z = 50 with T = 100 K at the mean density (adiabatic, u proportional to rho^(2/3)), end at z = 0.
   Self-gravity with TreePM (`PMGRID=64`).
 - `Config.sh`, `param.txt`: from `evrard_3d`, with `PMGRID=64` and `DO_NOT_RANDOMIZE_DOMAINCENTER` (AREPO's random box
-  shift corrupts its `CenterOfMass` output; GADGET-4 never shifts the box under `VORONOI`, so the translator drops the
-  option), comoving integration, units Mpc/h, 1e10 Msun/h, km/s, softening 0.1 Mpc/h, `MaxSizeTimestep 0.025`.
+  shift corrupts its `CenterOfMass` output; GADGET-4 shifts the box only with `RANDOMIZE_DOMAINCENTER`, so the translator
+  drops the option), comoving integration, units Mpc/h, 1e10 Msun/h, km/s, softening 0.1 Mpc/h, `MaxSizeTimestep 0.025`.
 - Output times (`outputs.txt`, written by `create.py`): a = 0.2510, 0.3980 and 1, i.e. 166, 196 and 256 of 256 equal
   steps in ln a from a = 1/51 to 1. GADGET-4 rounds output times to this grid for `MaxSizeTimestep 0.025`, and AREPO
   writes at the first synchronization point after the requested time, which then lies on the grid as well.

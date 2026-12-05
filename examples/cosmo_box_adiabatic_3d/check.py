@@ -27,6 +27,12 @@ SUBFIND run on the fly at every output (z = 3, 2, 1, 0.5, 0). Works on AREPO and
    agree to 0.048 while they differ by 0.12 to 0.16 at the other outputs: the scatter is now AREPO's largest 6-rank-against-
    8-rank value over all outputs compared (for the matched fraction its smallest value), used at every output; the limits
    are max(limit above, 2 x that envelope) as before.
+   Changed by the user's decision of 2026-12-05 (decision 39), after the run with RCUT=7 in both codes failed only limit a at
+   z = 0.5 (18 massive groups against AREPO's 15, limit 2), where two of the extra groups were matched groups just above the
+   threshold (106 and 101 dark-matter particles against AREPO's 99 and 97): limit a compares the number of massive groups with
+   the range between AREPO's numbers of groups with at least 110 and at least 90 dark-matter particles (the threshold changed by
+   the 10 per cent of the mass tolerance); the distance outside that range must not exceed the limit of a (max(2 groups,
+   10 per cent, 2 x AREPO's scatter envelope of the plain difference), unchanged).
 
 usage: python3 check.py <simulation directory> [True|False (plots)]
 """
@@ -95,8 +101,13 @@ def compare(a, r):
     rbig = np.nonzero(r["GroupLenType"][:, 1] >= MIN_DM)[0] if r["ngroups"] > 0 else np.array([], dtype=int)
     q = {"nbig": len(big), "nrbig": len(rbig)}
     box = a["box"]
-    # a. numbers of massive groups
+    # a. numbers of massive groups; and the distance outside the range of the reference's numbers with the threshold changed by
+    # 10 per cent (decision 39)
     q["dn"] = abs(len(big) - len(rbig))
+    rn = r["GroupLenType"][:, 1] if r["ngroups"] > 0 else np.array([], dtype=int)
+    q["nr_hi"] = int(np.sum(rn >= int(round(1.1 * MIN_DM))))
+    q["nr_lo"] = int(np.sum(rn >= int(round(0.9 * MIN_DM))))
+    q["dn_range"] = max(0, q["nr_hi"] - len(big), len(big) - q["nr_lo"])
     # b. ten most massive groups
     ma = np.sort(a["GroupMass"])[::-1][:10]
     mr = np.sort(r["GroupMass"])[::-1][:10]
@@ -228,7 +239,7 @@ for n in range(len(snaps)):
         lim["matched"] = min(LIM["matched"], 1 - 2 * (1 - envelope["matched"]))
         for k in ("pos", "m200", "fgas", "submass", "subfgas"):
             lim[k] = max(LIM[k], 2 * envelope[k])
-    ok_a = q["dn"] <= lim["ngroups_abs"]
+    ok_a = q["dn_range"] <= lim["ngroups_abs"]
     ok_c = q["matched"] >= lim["matched"] and q["pos"] < lim["pos"] and q["m200"] < lim["m200"] and q["fgas"] < lim["fgas"]
     ok_d = q["nsub"] > 0 and q["submass"] < lim["submass"] and q["subfgas"] < lim["subfgas"]
     print("\t AREPO: groups %d, massive groups %d" % (r["ngroups"], len(rbig)))
@@ -239,8 +250,10 @@ for n in range(len(snaps)):
                scat["subfgas"]))
     else:
         print("\t AREPO's scatter run not found (%s): fixed limits" % scatter)
-    print("\t a. massive groups %d / %d (difference %d, limit %g) %s" % (q["nbig"], len(rbig), q["dn"], lim["ngroups_abs"],
-                                                                        "" if ok_a else "  ERROR"))
+    print("\t a. massive groups %d / %d (difference %d); AREPO's groups with >= %d / >= %d dark-matter particles: %d / %d, "
+          "outside that range by %d (limit %g) %s" % (q["nbig"], len(rbig), q["dn"], int(round(1.1 * MIN_DM)),
+                                                     int(round(0.9 * MIN_DM)), q["nr_hi"], q["nr_lo"], q["dn_range"],
+                                                     lim["ngroups_abs"], "" if ok_a else "  ERROR"))
     print("\t b. ten most massive groups: median relative mass difference %.4f (not tested, decision 27)" % q["top10"])
     print("\t c. matched %d of %d (%.3f, limit %.3g); medians: |dpos|/R200 %.4f, |dM200|/M200 %.4f, |df_gas| %.4f (limits %.4g, %.4g, "
           "%.4g) %s" % (q["npairs"], len(rbig), q["matched"], lim["matched"], q["pos"], q["m200"], q["fgas"], lim["pos"], lim["m200"],

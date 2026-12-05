@@ -272,6 +272,8 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   (`domain/domain_DC_update.c`, decision 4): it would replace the rebuild of the connectivity from scratch after each domain
   decomposition, which M12 measured at about AREPO's cost (up to about 7 per cent of a cosmological run more); it changes the
   order of point insertion, hence results at round-off level. See design document sections 6.3, 29.4 and 29.9.
+- [ ] **Later (user decision of 2026-12-03).** `ISOTHERM_EQS` with cells (AREPO's isothermal branches of the solver) and
+  stretched boxes (`LONG_X_BITS` etc., AREPO's `LONG_X/Y/Z`); both are refused with `VORONOI` until then.
 
 AREPO examples that do not exercise the mesh: `cosmo_box_gravity_only_3d`, `cosmo_zoom_gravity_only_3d`
 and `isolated_galaxy_collisionless_3d` (dark matter only). `polytrope_1d_spherical` needs `ONEDIMS_SPHERICAL`.
@@ -884,3 +886,41 @@ Progress on 2026-11-22:
 - `check.py` failed only the group-offset limit at z = 1 (0.107 against 0.1; AREPO's pair 0.048 there, 0.12 to 0.16 elsewhere;
   the RCUT=7 run with the new balance also fails, 0.112). User decision 32 (2026-12-03): the scatter is AREPO's largest
   6-against-8-rank value over all outputs. Then all three GADGET-4 runs pass.
+
+### After M12: coverage of the options, second batch of decisions (2026-12-03 to 2026-12-04)
+
+- Audit of all options that can be combined with `VORONOI` (and of the options in AREPO's examples): which test covers each.
+  User decisions: `PLACEHIGHRESREGION` with cells, with the random shift (decision 36); 2D/1D self-gravity not compared
+  (decision 37); `ISOTHERM_EQS` and stretched boxes to the list of later work (decision 38); `RCUT=7` in both codes for all
+  comparisons with AREPO (decision 33 revised).
+- Changes: `RANDOMIZE_DOMAINCENTER` allowed with cells (node centres without the shift in the ghost search and the
+  tree-based timesteps; refused in 1D and with `GRAVITY_NOT_PERIODIC`); `ONEDIMS_SPHERICAL` requires `VORONOI_STATIC_MESH`
+  (both codes stop with the same negative timestep on a moving spherical mesh); snapshot units of `Pressure` (a^-3),
+  `VelocityDivergence`, `VelocityCurl` as in AREPO; restart files keep the refinement's request for a domain decomposition;
+  upstream double count of generated gas corrected under `VORONOI` (`TotNumGas`, `TotNumPart`); translator: zoom options
+  (`HRPMGRID`, `RANDOMIZE_DOMAINCENTER`, `TREEPM_NOTIMESPLIT`, warning about GADGET-4's region limit), `GADGET2_HEADER` for
+  `ICFormat` 1/2, AREPO's `DIRECT_SUMMATION_THRESHOLD` default 3000, parameter values parsed as AREPO does.
+- Coverage tests (design section 30.3): all output fields of `sedov_3d` agree with AREPO (except two explained ones); without
+  the face-angle regularization 3.8e-10; volume-limited refinement and 2D refinement/derefinement conserve exactly and agree in
+  cell numbers to 0.06 per cent (3D) and 2.1 to 2.4 per cent (2D, derefinement only; a third 2D variant with a small target mass refines, 7,404 cells against AREPO's 7,400); gravity options in `evrard_3d` agree as without them (the slowness of the first attempt
+  came from AREPO's `GasSoftFactor` 0.01; per step 1.23 times AREPO's time); `RANDOMIZE_DOMAINCENTER` in `sedov_3d` and
+  `evrard_3d` changes the results as in AREPO; restart with refinement bitwise identical.
+- `RCUT=7` in both codes (section 30.4): zeldovich differences 2 to 5 times smaller; `compare_fields.py` passes (at most 0.73
+  of the limits); `check.py` failed limit a at z = 0.5 (18 massive groups against 15; threshold effect); passes with limit a
+  as decided by the user on 2026-12-05 (decision 39: range between AREPO's numbers above 110 and above 90 particles).
+- Cosmological box with `RANDOMIZE_DOMAINCENTER`: fails `compare_fields.py` at two outputs and `check.py` limit c at z = 0.5
+  against unshifted AREPO; AREPO with its own random shift against unshifted AREPO fails the same way by the same amounts (the
+  shift changes the force errors at every decomposition; the criteria use the rank-count scatter, which contains no shift).
+  A review of the code paths (state that survives a decomposition) found nothing that depends on the shift.
+- Zoom (`cosmo_zoom_adiabatic_3d`, ICs `ics_zoom_l8`): GADGET-4 cannot run it with `PLACEHIGHRESREGION` (region 0.208 of the box;
+  GADGET-4 stops at 1/8, upstream, SPH too). User decision of 2026-12-05 (decision 40): run without the high-resolution grid
+  in both codes; test definition and example changed. Short run, z = 50 to a = 0.0202195 on 8 ranks: cell numbers and flags
+  equal, mass and density of the cells at the precision of AREPO's single-precision output, specific energy 1.6e-6,
+  velocities 3e-5 (gas) and 2e-4 (dark matter). Found on the way: `GADGET2_HEADER` for MUSIC's files; upstream double count of generated gas.
+- Review of the changes (three reviewers, two sceptics per finding): three findings kept and fixed (comments on the gas count
+  with N-GenIC grids; AREPO's direct-summation threshold; the translator's silence about GADGET-4's limit of the zoom region).
+  Review of the documentation (three reviewers, two sceptics per finding): 32 findings kept and fixed (stale statements that
+  GADGET-4 never shifts the box, numbers taken at the wrong output, the 2D refinement variants that only derefined, among
+  others).
+- Regression: all 13 checkers pass, all bitwise identical to before the changes; `gresho_2d`/`yee_2d` against AREPO 4e-12 and
+  6e-13; SPH regression bitwise identical; all 22 mesh examples build with plain `make`.

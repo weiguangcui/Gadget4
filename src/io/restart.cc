@@ -575,6 +575,12 @@ void restart::contents_restart_file(int modus)
     }
 #endif
 
+#if defined(VORONOI) && defined(REFINEMENT)
+  /* a domain decomposition that the refinement has requested for the next synchronization point (deviation 18 of
+   * documentation/moving_mesh_design.md); without it, a run resumed right after such a step would skip the decomposition */
+  in(&Sim->NgbTree.NeedDomainDecomposition, modus);
+#endif
+
   byten(Sim->Domain.TopNodes, Sim->Domain.NTopnodes * Sim->Domain.domain_sizeof_topnode_data(), modus);
   byten(Sim->Domain.TaskOfLeaf, Sim->Domain.NTopleaves * sizeof(int), modus);
   byten(Sim->Domain.ListOfTopleaves, Sim->Domain.NTopleaves * sizeof(int), modus);

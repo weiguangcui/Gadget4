@@ -64,7 +64,7 @@ examples, `DIR` may be any directory that holds a `Config.sh` (the build goes to
 | `arepo-351aa81/arepo/run/examples/<test>/` | AREPO reference run of each example (snapshots, logs) |
 | `arepo-351aa81/results.json` | pass/fail and timings of the AREPO reference runs |
 | `run_arepo_examples.py` | driver: `create.py` → `make` → run → `check.py` for AREPO; `--check-only` re-checks |
-| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; `shocktube_double_1d`: M3 replacement test; `sedov_3d`: M5 replacement test; `evrard_3d`, `polytrope_3d`: M6; `sedov_refine_3d`: M7; `zeldovich_3d`: M8; `scalar_advection_2d`, `scalar_refine_3d`: M9; `cooling_box_3d`, `sfr_box_3d`: M9, SPH against mesh within GADGET-4, run with their own `run.py`; `evrard_open_3d`: M9, open gravity; `cosmo_box_adiabatic_3d`: M10, FoF/SUBFIND against AREPO, with AREPO's 6-rank run in `arepo-351aa81/arepo/run/scatter/` as the scatter reference, plus `compare_fields.py` (power spectra, density distributions, images, mass functions; after M12); `lightcone_3d`, `mergertree_box_3d`: M10, mesh against SPH (and dark matter only), run with their own `run.py`; `sedov_highres_3d`: M11, `REFINEMENT_HIGH_RES_GAS`; MHD (M11b) uses AREPO's `alfven_wave_1d` and `current_sheet_2d`, with AREPO's 8-rank run of the latter in `arepo-351aa81/arepo/run/scatter/` as the scatter reference) |
+| `extra-examples/<test>/` | tests that AREPO does not ship, same layout; the driver finds them (`cosmo_zoom_adiabatic_3d`: on hold, about 13 hours, the user runs it on a server; create.py's default ICs do not exist, use `ZOOM_ICS=ics_zoom_l8` or `ics_zoom_l9`; run without the high-resolution PM grid in both codes (decision 40: GADGET-4 refuses `PLACEHIGHRESREGION` when the region spans 1/8 of the box or more, here 0.21); `shocktube_double_1d`: M3 replacement test; `sedov_3d`: M5 replacement test; `evrard_3d`, `polytrope_3d`: M6; `sedov_refine_3d`: M7; `zeldovich_3d`: M8; `scalar_advection_2d`, `scalar_refine_3d`: M9; `cooling_box_3d`, `sfr_box_3d`: M9, SPH against mesh within GADGET-4, run with their own `run.py`; `evrard_open_3d`: M9, open gravity; `cosmo_box_adiabatic_3d`: M10, FoF/SUBFIND against AREPO, with AREPO's 6-rank run in `arepo-351aa81/arepo/run/scatter/` as the scatter reference (comparisons use AREPO with `RCUT=7`: `run/variants/<test>_rcut7`, `run/scatter/cosmo_box_adiabatic_3d_rcut7_np6`, and `run/variants/cosmo_box_adiabatic_3d_rcut7_rand` with AREPO's random shift), plus `compare_fields.py` (power spectra, density distributions, images, mass functions; after M12); `lightcone_3d`, `mergertree_box_3d`: M10, mesh against SPH (and dark matter only), run with their own `run.py`; `sedov_highres_3d`: M11, `REFINEMENT_HIGH_RES_GAS`; MHD (M11b) uses AREPO's `alfven_wave_1d` and `current_sheet_2d`, with AREPO's 8-rank run of the latter in `arepo-351aa81/arepo/run/scatter/` as the scatter reference) |
 | `gadget4-runs/<test>/` | GADGET-4 runs of the tests (`run_gadget4_examples.py`), with `results.json` |
 | `music-src/` | MUSIC and the zoom ICs made with it by the user (the AI may not compile or run MUSIC) |
 | `gadget4-example-ics/` | IC package of the GADGET-4 examples |
@@ -89,6 +89,7 @@ Settings come from `examples/<test>/` if present, else AREPO's are translated wi
     python3 ~/mm-reference/run_variant_both.py <test> <tag> OPT [OPT ...]    # extra options in both codes, then compared
     python3 ~/mm-reference/compare_runs_l1.py <run dir A> <run dir B>         # L1 difference, snapshot by snapshot
     python3 ~/mm-reference/galilean_test.py <test> <vx> <vy> <vz> [--arepo]   # boosted against unboosted run
+    python3 ~/mm-reference/restart_test.py <run dir> <ntask> <TimeLimitCPU>   # interrupted against uninterrupted run, bitwise
 
 Side-by-side comparisons need identical output times: GADGET-4 rounds output times to multiples of the largest
 power-of-two step <= MaxSizeTimestep (the translator warns). GADGET-4 returns 0 after a parameter-file error, so
@@ -116,5 +117,10 @@ Things that cost time before:
 - AREPO with `SELFGRAVITY` shifts the box randomly and writes a wrong `CenterOfMass`: compare gravity runs with AREPO
   run as `run_variant_both.py --arepo-only <test> norand DO_NOT_RANDOMIZE_DOMAINCENTER`.
 - `pkill -f "Gadget4 param.txt"` kills the shell that runs it (the pattern is in its command line): use `pkill -x Gadget4`.
+- `RANDOMIZE_DOMAINCENTER` changes results far beyond round-off (new force errors at every decomposition): compare a shifted
+  run with AREPO's shifted run (`run/variants/cosmo_box_adiabatic_3d_rcut7_rand`), not with the rank-count scatter.
+- AREPO refuses a comoving run whose `TimeMax - TimeBegin` (in a, not ln a) is below `MaxSizeTimestep`: for short comoving
+  comparisons keep `TimeMax` 1 in both codes (same time line), put the output on GADGET-4's power-of-two grid and stop the
+  runs with a file `stop` in the output directory.
 - Initial conditions on an exact lattice that stays a lattice make the Delaunay construction ten times slower
   (degenerate tests in GMP arithmetic): add random offsets of 1e-3 cell sizes.

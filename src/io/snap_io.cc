@@ -227,9 +227,17 @@ void snap_io::init_basic(simparticles *Sp_ptr)
 #endif
 
 #ifdef OUTPUT_PRESSURE
+#ifdef VORONOI
+  /* the pressure of a cell is (gamma - 1) times the comoving density times the specific energy, which scales as a^-3 (AREPO:
+   * io/io_fields.c); the SPH pressure, from the entropy, scales as a^(-3 gamma) */
+  const double pressure_a_scaling = -3.0;
+#else
+  const double pressure_a_scaling = -3 * GAMMA;
+#endif
   init_field("PRES", "Pressure", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, SKIP_ON_READ, 1, A_NONE, 0, io_func_pressure,
              GAS_ONLY, /* particle pressure */
-             1, -3 * GAMMA, 2., -3., 1., 2., All.UnitDensity_in_cgs * All.UnitVelocity_in_cm_per_s * All.UnitVelocity_in_cm_per_s);
+             1, pressure_a_scaling, 2., -3., 1., 2.,
+             All.UnitDensity_in_cgs * All.UnitVelocity_in_cm_per_s * All.UnitVelocity_in_cm_per_s);
 #endif
 
 #if defined(TIMEDEP_ART_VISC) && defined(OUTPUT_VISCOSITY_PARAMETER)
@@ -272,15 +280,25 @@ void snap_io::init_basic(simparticles *Sp_ptr)
 #endif
 
 #ifdef OUTPUT_DIVVEL
+#ifdef VORONOI /* with the units of AREPO (io/io_fields.c) */
+  init_field("DIVV", "VelocityDivergence", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, 1, A_SPHP, &Sp->SphP[0].DivVel, 0,
+             GAS_ONLY, 1, 0., 1., -1., 0., 1., All.UnitVelocity_in_cm_per_s / All.UnitLength_in_cm);
+#else
   init_field("DIVV", "VelocityDivergence", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, 1, A_SPHP, &Sp->SphP[0].DivVel, 0,
              GAS_ONLY, /* hydro velocity divergence */
              0, 0, 0, 0, 0, 0, 0);
 #endif
+#endif
 
 #ifdef OUTPUT_CURLVEL
+#ifdef VORONOI /* with the units of AREPO (io/io_fields.c) */
+  init_field("ROTV", "VelocityCurl", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, 1, A_SPHP, &Sp->SphP[0].CurlVel, 0,
+             GAS_ONLY, 1, 0., 1., -1., 0., 1., All.UnitVelocity_in_cm_per_s / All.UnitLength_in_cm);
+#else
   init_field("ROTV", "VelocityCurl", MEM_MY_FLOAT, FILE_MY_IO_FLOAT, READ_IF_PRESENT, 1, A_SPHP, &Sp->SphP[0].CurlVel, 0,
              GAS_ONLY, /* absolute value of rot v */
              0, 0, 0, 0, 0, 0, 0);
+#endif
 #endif
 
 #ifdef OUTPUT_VELOCITY_GRADIENT
