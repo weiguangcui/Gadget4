@@ -323,10 +323,11 @@ Limitations                                                {#mm_limits}
   gravity of GADGET-4 is three-dimensional (AREPO uses a 2D PM solver in
   2D).
 - `RANDOMIZE_DOMAINCENTER` (and with it `PLACEHIGHRESREGION`) works with
-  cells, but not in 1D and not with `GRAVITY_NOT_PERIODIC`. As with SPH,
-  GADGET-4 stops if the particles that define the high-resolution region
-  of `PLACEHIGHRESREGION` span 1/8 of the box or more (AREPO has no such
-  limit). The shift changes the results as much as AREPO's own random
+  cells, but not in 1D and not with `GRAVITY_NOT_PERIODIC`. The
+  high-resolution PM grid of `PLACEHIGHRESREGION` (size `HRPMGRID`) agrees
+  with AREPO's in a zoom simulation with cells. As with SPH, GADGET-4
+  stops if the particles that define the high-resolution region span 1/8
+  of the box or more (AREPO has no such limit). The shift changes the results as much as AREPO's own random
   shift does (it changes the force errors at every domain decomposition).
 - `tools/arepo_to_gadget4.py` translates the settings of an AREPO run;
   it adds what GADGET-4 needs beyond AREPO's options (for example

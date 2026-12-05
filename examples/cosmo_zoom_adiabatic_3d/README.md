@@ -21,6 +21,11 @@ definition, with AREPO's settings, is in `~/mm-reference/extra-examples/cosmo_zo
 - `Config.sh`/`param.txt`: translated from that test definition by `tools/arepo_to_gadget4.py`. GADGET-4 needs two options
   that AREPO does not: `TREEPM_NOTIMESPLIT` (required by `HIERARCHICAL_GRAVITY` with `PMGRID`) and `GADGET2_HEADER` (MUSIC
   writes GADGET-2's header). `RCUT=5.5` is AREPO's setting of this example and is the same in both codes.
+- `make_region_ics.py <input ICs> <output ICs> [side]` writes initial conditions in which only the high-resolution particles
+  inside a cube of the given side (default 0.1 of the box) around their median stay type 1 and the others become type 3 (same
+  mass), so that the region of the high-resolution PM grid is smaller than 1/8 of the box. With these ICs, the original
+  settings with `PLACEHIGHRESREGION` (and `SPLIT_PARTICLE_TYPE=2+4+8`) run in GADGET-4 and agree with AREPO (section 30.5 of
+  `documentation/moving_mesh_design.md`).
 - `check.py <run directory>` checks invariants (all outputs, gas mass conserved, finite values) and wide sanity ranges for the
   main halo at z = 0, and writes `summary_z0.txt` and `profiles_z0.txt`, which are to be compared between the two codes.
 

@@ -922,5 +922,9 @@ Progress on 2026-11-22:
   Review of the documentation (three reviewers, two sceptics per finding): 32 findings kept and fixed (stale statements that
   GADGET-4 never shifts the box, numbers taken at the wrong output, the 2D refinement variants that only derefined, among
   others).
+- 2026-12-05, asked for by the user: the high-resolution PM grid (`PLACEHIGHRESREGION`, `HRPMGRID`) with cells, from zoom ICs
+  whose region was made smaller than 1/8 of the box (`examples/cosmo_zoom_adiabatic_3d/make_region_ics.py`): GADGET-4 against
+  AREPO, both with the grid, dark-matter velocities 6.8e-4 inside the region and 2.4e-4 outside, less than AREPO with against
+  without its random shift (6.3e-4 and 7.2e-4). Design section 30.5.
 - Regression: all 13 checkers pass, all bitwise identical to before the changes; `gresho_2d`/`yee_2d` against AREPO 4e-12 and
   6e-13; SPH regression bitwise identical; all 22 mesh examples build with plain `make`.

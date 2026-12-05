@@ -1003,7 +1003,9 @@ Decided by the user on 2026-12-05 (section 30):
     least 90 particles there.)
 40. The zoom simulation `cosmo_zoom_adiabatic_3d` is run without the high-resolution PM grid in both codes (no
     `PLACEHIGHRESREGION`, `ENLARGEREGION`, `GRIDBOOST`; AREPO with `DO_NOT_RANDOMIZE_DOMAINCENTER`), because GADGET-4 stops
-    with `PLACEHIGHRESREGION` when the high-resolution region spans 1/8 of the box or more (30.5).
+    with `PLACEHIGHRESREGION` when the high-resolution region spans 1/8 of the box or more (30.5). This concerns only this
+    test: `PLACEHIGHRESREGION` and `HRPMGRID` remain available with cells and were tested with initial conditions whose
+    region was made smaller (30.5).
 
 Still a proposal:
 
@@ -2245,7 +2247,8 @@ or left to the user, who decided on 2026-12-03 (decisions 33 revised, 36 to 38) 
   value; `RCUT=4.5` was a measurement of speed only (decision 33, revised; 30.4).
 - Limit a of the group checker of the cosmological box counts against AREPO's numbers above 90 and 110 particles (decision 39;
   30.4).
-- The zoom simulation is run without the high-resolution PM grid in both codes (decision 40; 30.5).
+- The zoom simulation is run without the high-resolution PM grid in both codes (decision 40; 30.5); the grid itself is tested
+  with cells separately (30.5).
 
 30.2 Changes
 ------------
@@ -2388,6 +2391,27 @@ the same; nothing was refined or derefined yet; the high-resolution gas mass agr
 single-precision output (2e-8); the specific energy differs by 1.6e-6, the velocities of the cells by 2.9e-5, the dark-matter
 velocities by 2e-4 (high-resolution) and 2e-5 (low-resolution). Time per full step about 91 s in GADGET-4 and 82 s in AREPO (both with another job on the other
 cores of the machine).
+
+**The high-resolution PM grid with cells** (asked for by the user on 2026-12-05). Initial conditions with a smaller region:
+`examples/cosmo_zoom_adiabatic_3d/make_region_ics.py` keeps as type 1 only the 17,637 high-resolution particles of `ics_zoom_l8`
+inside a cube of 0.1 box around their median position (they span 0.099 of the box) and turns the other 66,819 into type 3 with
+the same mass; the matter distribution is unchanged, and the gas is split from types 1, 2 and 3 (`SPLIT_PARTICLE_TYPE=2+4+8`).
+Otherwise the zoom's original settings with the grid (`PLACEHIGHRESREGION=2`, in GADGET-4 with `RANDOMIZE_DOMAINCENTER` and
+`HRPMGRID=512`), 8 ranks, z = 50 to a = 0.0202195 as above. GADGET-4 places the region (9,938 kpc/h) in a block of 12,500 kpc/h
+and computes the grid at every step. Velocities of the dark matter matched by ID (L1), inside the region / outside, and of the
+cells:
+
+| comparison | dark matter in the region | outside | cells |
+|------------|---------------------------|---------|-------|
+| GADGET-4 against AREPO, both with the grid and the random shift | 6.8e-4 | 2.4e-4 | 2.8e-4 |
+| AREPO with against without its random shift, both with the grid | 6.3e-4 | 7.2e-4 | 7.2e-4 |
+| AREPO with against without the grid, both without shift | 2.6e-4 | 5e-7 | 3e-6 |
+| GADGET-4 against AREPO, both without grid and shift (above) | 2.2e-4 | 2.6e-5 | 2.9e-5 |
+
+GADGET-4 and AREPO with the grid differ less than AREPO with and without its random shift; the grid changes the forces only
+inside its region, by about the same amount in both codes. The numbers of cells are the same (2,171,051), the masses of the
+cells agree to 1.2e-7, their densities to 9e-7. Time to the snapshot (8 full steps and the start-up): GADGET-4 1070 s, AREPO
+924 s.
 
 30.6 Not tested
 ---------------
