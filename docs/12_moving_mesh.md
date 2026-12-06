@@ -123,7 +123,7 @@ in the periodic box of the cells), and `examples/cosmo_box_adiabatic_3d`
 `examples/alfven_wave_1d` and `examples/current_sheet_2d` (AREPO's
 MHD examples), and `examples/cosmo_zoom_adiabatic_3d` (a cosmological
 zoom simulation with gas, run without the high-resolution PM grid,
-whose full run takes about 13 hours on 8 ranks).
+whose full run takes about a day on 6 ranks of a laptop).
 Their `README.md` files explain how to run and check them with
 AREPO's `create.py` and `check.py`.
 

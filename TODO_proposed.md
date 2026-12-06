@@ -928,3 +928,17 @@ Progress on 2026-11-22:
   without its random shift (6.3e-4 and 7.2e-4). Design section 30.5.
 - Regression: all 13 checkers pass, all bitwise identical to before the changes; `gresho_2d`/`yee_2d` against AREPO 4e-12 and
   6e-13; SPH regression bitwise identical; all 22 mesh examples build with plain `make`.
+- 2026-12-05/06, the user granted a few hours on this machine for the full zoom run: both codes side by side (6 ranks each,
+  `ics_zoom_l8`, no high-resolution grid), stopped by `TimeLimitCPU` after about 5 hours of computing with restart files
+  (GADGET-4 z = 19.7, AREPO z = 17.0; the machine was suspended for 8.85 hours in between). Common outputs z = 50 to 20 agree.
+  The differences start at the first step (median relative kick difference 4.7e-3 high-resolution, 3.4e-4 low-resolution)
+  and grow roughly as such a force difference would make them grow (the low-resolution one by about 40 per cent to z = 20).
+  A systematic part (GADGET-4 3e-4 to 9e-4 stronger) comes from AREPO's kicks being weaker than an independent TreePM
+  evaluation, mostly in the component that follows the PM force; the cause in AREPO is not known. AREPO conserves momentum
+  40 to 200 times worse. Mass conserved (GADGET-4 bitwise, AREPO to its single-precision output); refinement starts at the
+  same step (155), and by z = 20 the refined cells lie at the same four places; no sub-steps yet; no FoF groups yet
+  (expected from z of about 9 to 10). Cost at the end 1.21 times AREPO's per full step (the gravity walk: more interactions
+  and more waiting; mesh, hydro, PM equal). Remaining: about 13 to 20 hours per code side by side; the user continues the run
+  on a server (source archives of both codes and build notes in `~/mm-reference/m12/zoomfull/`). Design section 30.5; its
+  text was checked against the data by two reviewers (29 corrections). Corrected on the way: design section 30.2 described
+  GADGET-4's handling of nodes with mixed softenings wrongly.

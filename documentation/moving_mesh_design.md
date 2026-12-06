@@ -2267,8 +2267,9 @@ or left to the user, who decided on 2026-12-03 (decisions 33 revised, 36 to 38) 
   about GADGET-4's limit of the region to less than 1/8 of the box (30.5); `HIERARCHICAL_GRAVITY` with `PMGRID` adds
   `TREEPM_NOTIMESPLIT` (GADGET-4 requires it; AREPO splits the PM force in time also with hierarchical gravity);
   `ActivePartFracForPMinsteadOfEwald` gets 0.1 where GADGET-4 registers it; `MULTIPLE_NODE_SOFTENING` and `ENLARGEREGION` are
-  dropped (GADGET-4 has neither: it always uses the softenings of the mass components of a node and enlarges the
-  high-resolution region by a fixed factor); `OUTPUT_COORDINATES_IN_DOUBLEPRECISION` becomes `OUTPUT_IN_DOUBLEPRECISION`;
+  dropped (GADGET-4 has neither: it evaluates a node with the larger of the target's softening and the largest softening in
+  the node, opens a node whose particles have different softenings when that largest softening exceeds the target's own and
+  the target lies within it (`gravtree/gwalk.cc`), and enlarges the high-resolution region by a fixed factor); `OUTPUT_COORDINATES_IN_DOUBLEPRECISION` becomes `OUTPUT_IN_DOUBLEPRECISION`;
   `DIRECT_SUMMATION_THRESHOLD` is kept, and set to AREPO's default of 3000 when AREPO's configuration has
   `ALLOW_DIRECT_SUMMATION` without it (GADGET-4's default is 500; found by the review of these changes). Parameter values are read as AREPO reads them (the first word after the name, so that
   trailing comments do not end up in the value). The `RCUT=4.5` that the translator added after M12 is removed (decision 33).
@@ -2365,7 +2366,8 @@ AREPO's scatter in `arepo/run/scatter/cosmo_box_adiabatic_3d_rcut7_np6`).
 30.5 Zoom simulation (`examples/cosmo_zoom_adiabatic_3d`)
 ---------------------------------------------------------
 
-The full run is on hold (about 13 hours; the user runs it on a server). The user's MUSIC initial conditions are `ics_zoom_l8`
+The full run was put on hold (about 13 hours by the first estimate; the user runs it on a server); its first part, to z = 20,
+ran on this machine (end of this section). The user's MUSIC initial conditions are `ics_zoom_l8`
 (128^3 background, levelmax 8: 84,456 high-resolution and 2,086,595 low-resolution particles) and `ics_zoom_l9` (levelmax 9,
 the example's resolution: 629,640 and 2,208,322); the planned file with a 32^3 background, `ics_zoom_min5_l8` (the default of
 `create.py`), was never produced (MUSIC stopped: "subgrid is larger than half the box").
@@ -2412,6 +2414,82 @@ GADGET-4 and AREPO with the grid differ less than AREPO with and without its ran
 inside its region, by about the same amount in both codes. The numbers of cells are the same (2,171,051), the masses of the
 cells agree to 1.2e-7, their densities to 9e-7. Time to the snapshot (8 full steps and the start-up): GADGET-4 1070 s, AREPO
 924 s.
+
+**First part of the full run** (2026-12-05/06, on this machine; the user granted a few hours). Settings of the test without
+the grid (decision 40), `ics_zoom_l8`; both codes at the same time with 6 ranks each, stopped by `TimeLimitCPU` after 17,889 s
+(GADGET-4) and 17,862 s (AREPO) of computing, with restart files. GADGET-4 got to z = 19.69 (235 full steps), AREPO to z =
+17.02 (270 full steps; it stopped at sync point 271). The output list of these runs adds z = 40, 35, 30, 20, 15, 10, 7 and 5
+to the test's outputs; all times lie on the common time line. Runs, scripts and the analysis (four analysts, each checked by a
+sceptic who re-derived the numbers; the text was then checked against the data by two reviewers) are in
+`~/mm-reference/m12/zoomfull/`, with source archives of both codes for continuing on another machine. Common outputs at
+z = 49.8, 40, 35, 30 and 20:
+
+- **Fields.** At z = 20 the high-resolution dark matter differs by a median of 0.40 kpc/h (maximum 1.39), which is 0.08 of
+  its softening and 1.7e-3 of its displacement since z = 50; the low-resolution dark matter by 0.057 kpc/h (0.01 of its
+  softening). Velocity differences (L1): 1.2e-3, 1.6e-3, 1.9e-3 and 2.2e-3 for high-resolution dark matter at z = 40, 35, 30
+  and 20; 4.9e-4 for low-resolution dark matter at z = 20. Over all cells (matched by position) the differences at z = 20 are
+  5.5e-5 in density, 9.7e-4 in specific energy and 5.6e-4 in velocity (L1); matched high-resolution cells differ by a median
+  of 4.6e-4 in density. Every percentile of density and specific energy of the high-resolution gas agrees to 3e-3.
+- **Growth.** The differences start at the first step: median relative difference of the kicks 4.7e-3 for high-resolution
+  and 3.4e-4 for low-resolution dark matter. After that they grow roughly as such a force difference would make them grow:
+  the effective relative difference of the kicks accumulated since z = 50 falls from 5.0e-3 to 3.1e-3 (rms) for
+  high-resolution dark matter by z = 20, and rises from 5.6e-4 to 7.6e-4 for low-resolution dark matter, somewhat faster
+  than a fixed difference. The 8-rank short runs above show the same relative kick differences after their 8 steps (median
+  4.7e-3 and 3.5e-4), so they are deterministic differences between the codes, not decomposition noise. The high-resolution
+  differences are about twice `ErrTolForceAcc` = 0.0025, of the size expected from two TreePM codes at this tolerance, as
+  in the cosmological box (26.2).
+- **Systematic part.** GADGET-4's forces along the displacement are larger by 3.3e-4 (low resolution) and 9e-4 (high
+  resolution), well below `ErrTolForceAcc`. GADGET-4's dark matter is slightly further evolved: rms displacement since z = 50
+  larger by 3.9e-4 (high resolution) and 2.0e-4 (low resolution) at z = 20. Its gas is hotter on average, by 1.6e-3 in the
+  high-resolution region and 2e-4 elsewhere; the bias depends on how strongly a cell has been heated (+4e-4 for unheated
+  cells, +2.5e-3 for cells heated 2 to 5 times, -6e-4 above 20 times), and its cause is not established. An independent
+  TreePM evaluation at the first step agrees with GADGET-4's kick to 2e-5 (low resolution) and 2e-4 (high resolution). It uses
+  the same PM scheme (CIC, deconvolution, 4-point differences), sums the short-range forces exactly, and assumes that the
+  acceleration grows in proportion to a during the step. AREPO's kicks are weaker than this evaluation; a fit puts most of
+  the deficit in the component that follows the PM force (3.3e-4 and 8.4e-4), and for high-resolution particles AREPO's
+  short-range component is weak as well. AREPO's random force errors against the evaluation are also larger: rms 5.0e-4 and
+  5.2e-3, against GADGET-4's 1.6e-4 and 7.6e-4. GADGET-4 conserves the total momentum to 3.7e-7 of the sum of m|p| (at most),
+  AREPO to 3.7e-5 (40 to 200 times worse at the five outputs). The cause inside AREPO was not found: its PM potential
+  normalisation agrees with GADGET-4's to 2.5e-6, and a first-order estimate of the error of `MULTIPLE_NODE_SOFTENING`
+  points opposite to its momentum drift.
+- **Mass, refinement, time steps.** GADGET-4's sums of the gas mass and of `HighResGasMass` are bitwise the same in all
+  snapshots; AREPO's change only by the rounding of its single-precision output (up to 2e-10). Refinement starts at the same
+  sync point (155, z = 27.13) in both codes, and by z = 20 the refined cells of both codes lie at the same four places
+  (nearest counterparts 5 to 180 kpc/h apart): cells at the edge of the high-resolution region that gathered more than twice
+  the target mass, not collapsing gas. Up to sync point 235 both codes made 8 refinements and 1 derefinement and have
+  2,171,058 cells; single events happen a few steps apart, so the z = 20 snapshot has one cell less in AREPO. All particles
+  and cells stayed on the largest time step at all sync points in both codes.
+- **Groups.** Neither code finds a FoF group at any of these outputs (linking length 78.13 kpc/h in both). The closest pair
+  of high-resolution particles at z = 20 is the same in both codes, 2.5 linking lengths apart. By a spherical-collapse estimate
+  the first groups form at z of about 9 to 10. FoF and SUBFIND are therefore not tested by this part of the run.
+- **Conventions.** The output potentials differ by a constant per particle type, for three reasons. GADGET-4 removes the
+  softened self-potential G m/eps, which AREPO keeps in the potential it writes (3705 for high-resolution, 29636 for
+  low-resolution particles; AREPO removes it only for `energy.txt`). GADGET-4 adds the TreePM zero point 4 pi r_s^2 G M / V
+  (1105). And GADGET-4's tree walk keeps the r = 0 term of the short-range correction, +G m/(sqrt(pi) r_s), which cancels
+  the particle's own contribution to the PM potential; AREPO skips it, so its potential and `energy.txt` keep the PM
+  self-potential (21 and 171). The potential energies in `energy.txt` therefore cannot be compared as written; without the
+  last two terms they agree at the first output within AREPO's six printed digits. In both codes
+  `INDIVIDUAL_GRAVITY_SOFTENING` puts the low-resolution particles into the 5 kpc/h class, chosen by their mass; the 40 kpc/h
+  of `SofteningComovingClass2` is used by no particle. With `TREEPM_NOTIMESPLIT`, GADGET-4 has no time-step limit from the PM
+  displacement; AREPO's limit (0.015 in ln a at z = 17) is three times `MaxSizeTimestep` and does not bind yet.
+- **Cost.** The machine was suspended for 8.85 hours (the codes' timers do not count it), and its speed changed during the
+  run: at the switches between battery and AC power the hydrodynamics changed by 20 to 30 per cent and gravity by 7 per cent
+  or less; at 11:53, on AC power, all parts sped up by about 30 per cent for an unknown reason. In the same state at the end
+  (steps 225 to 235), a full step took 60.2 s in GADGET-4 and 49.7 s in AREPO (1.21); at the same steps in earlier charging
+  states the ratio was 1.13 to 1.14. The gap is the gravity tree walk: 33.3 s against 23.5 s. GADGET-4 does 1.3 times as many
+  interactions per particle, probably because of its more cautious opening rules (a larger safety box, `ErrTolThetaMax`, the
+  opening of nodes that mix softenings; their shares were not measured), and about a third of the gap is waiting from load
+  imbalance (5.0 s against 1.5 s), which depends partly on the machine state. Mesh construction (15.9 s against 15.6 s),
+  hydrodynamics (6.9 s against 6.7 s) and PM (1.45 s against 1.48 s) cost the same. The physical memory was about 1.0 GB per
+  rank.
+- **Rest of the run.** 789 (GADGET-4) and 754 (AREPO) full steps remain to z = 0, about 13 to 20 hours per code with both
+  running side by side on this machine (range 9 to 35 hours). The runs so far do not show how much sub-stepping will come.
+  GADGET-4 may become relatively more expensive once sub-steps start: with `TREEPM_NOTIMESPLIT`, a sub-step with 10 per cent
+  of the particles active or fewer gets no PM step and no short-range cut-off; its tree, built from the active particles only
+  (`HIERARCHICAL_GRAVITY`), is walked over the whole box with Ewald corrections (below 1024 active particles direct
+  summation is used), while AREPO's sub-steps compute only the short-range part. `~/mm-reference/m12/zoomfull/run_both.sh 1`
+  continues from the restart files (same rank numbers) for about 5 hours per call (`TimeLimitCPU` 21000 in both parameter
+  files, which may be raised on restart). The user continues the run on a server.
 
 30.6 Not tested
 ---------------
