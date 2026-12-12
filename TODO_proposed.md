@@ -942,3 +942,20 @@ Progress on 2026-11-22:
   on a server (source archives of both codes and build notes in `~/mm-reference/m12/zoomfull/`). Design section 30.5; its
   text was checked against the data by two reviewers (29 corrections). Corrected on the way: design section 30.2 described
   GADGET-4's handling of nodes with mixed softenings wrongly.
+- 2026-12-07/08 and 12: analysis of the full zoom run (z = 50 to 0) that the user made on a server on 2026-12-06, 32 ranks
+  per code, both from the start with the first part's output list (15 outputs); outputs and logs copied to
+  `~/mm-reference/m12/zoomfull/`. Analysis in five parts
+  (halos, main-halo profiles, global gas statistics, fields matched by ID, conservation/logs/cost), each flagged item re-derived
+  by a sceptic (`analysis_z0/`). `check.py` passes in both codes. Agreement within the scatter: main halo M200c +0.6 per cent,
+  centres 10.6 kpc/h apart, gas inside R200c 0.971 against 0.963 of the cosmic baryon fraction, profiles within about 1 per cent; group and
+  subhalo counts differ only for small objects. Small systematic differences: GADGET-4's large-scale amplitude +2.2e-4 (its
+  force larger by about 4e-4 until z of about 20; AREPO departs from an exact evaluation, also in its potential), low-resolution
+  gas hotter by 0.35 per cent in u at z = 0 (mean; largest in voids; most likely, at least in part, the same cause), dense
+  gas of low-resolution halos about 1 per cent more at z = 1 (probably AREPO's smaller largest step from its PM displacement limit; not tested). The 32-rank runs
+  reproduce the 6-rank runs of the first part at z >= 20: the differences are deterministic. Wall-clock 1.21 times AREPO's
+  (gravity walk; mesh and hydro cheaper). Found: GADGET-4 pushes a whole level of the gravity time-bin cascade down only when
+  all particles are active, AREPO at every level; logged as deviation 27 (design section 16), and the table of section 1 no
+  longer calls the kick structure the same. Review of the text against the data (two reviewers, a sceptic each): 37
+  findings kept (several overlapping) and applied. Found in the review: with `HIERARCHICAL_GRAVITY`, AREPO also forces a cell's gravity bin down to its hydro
+  bin (in its cascade test, `timestep.c`); the port does not, and section 4 and decision 3 had described AREPO wrongly.
+  Logged as deviation 28; whether to port it is open for the user. Design section 30.5, example README.

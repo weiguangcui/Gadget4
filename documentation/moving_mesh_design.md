@@ -25,7 +25,7 @@ nearly the same form:
 |--------------------------------------------|------------------------------------------------------------|
 | KDK main loop with sync points             | yes, same order of operations as AREPO (section 4)          |
 | separate hydro and gravity time bins       | yes (`TimeBinsHydro`, `TimeBinsGravity`)                    |
-| gravity half-kicks, hierarchical gravity   | yes, same structure as AREPO's `do_gravity_hydro.c`         |
+| gravity half-kicks, hierarchical gravity   | yes, as `do_gravity_hydro.c`, but see 16, items 27 and 28   |
 | drift factors and cosmological factors     | yes (`Driftfac`, `All.cf_*`)                                |
 | neighbour tree with velocity bounds        | yes (`ngbtree`: `vmin/vmax`, `MaxCsnd`, node drift)         |
 | tree-based timestep criterion              | yes, same algorithm, but written against SPH fields         |
@@ -265,10 +265,12 @@ Differences in order that need care:
 - **Hydro timestep before or after the gravity kick.** AREPO finds hydro timesteps first
   (`find_timesteps_without_gravity`), then gravity timesteps, then limits the hydro bin by the
   gravity bin (`update_timesteps_from_gravity`). GADGET-4 does gravity first and limits the hydro bin
-  inside `assign_hydro_timesteps`. The result (hydro bin ≤ gravity bin) is the same. Without
-  `HIERARCHICAL_GRAVITY`, AREPO additionally forces a cell's gravity bin down to its hydro bin, so
-  both are equal; GADGET-4 does not. Decision 3 (section 17): this limit is added for cells under
-  `VORONOI`, as in AREPO.
+  inside `assign_hydro_timesteps`. The result (hydro bin ≤ gravity bin) is the same. AREPO
+  additionally forces a cell's gravity bin down to its hydro bin, so both are equal; GADGET-4 does
+  not. Decision 3 (section 17): this limit is added for cells under `VORONOI` without
+  `HIERARCHICAL_GRAVITY`. Correction of 2026-12-12: AREPO does it with `HIERARCHICAL_GRAVITY` as well
+  (its cascade test `test_if_grav_timestep_is_too_large()` in `timestep.c` takes the smaller of the
+  gravity and hydro steps of a cell); the port does not (section 16, item 28).
 - **Start-up.** AREPO's setup block before the loop (mesh, primitive variables, gradients, vertex
   velocities) is covered by GADGET-4's `init()` plus the first pass through the loop, because
   GADGET-4 starts its loop at the "second half" position. `init.cc` needs a mesh branch
@@ -907,6 +909,8 @@ footprint. Measured in M12 (section 29.6): 2.1 kB per cell in 2D, 3.1 to 4.2 kB 
 | 24 | `REFINEMENT_HIGH_RES_GAS`: AREPO's uses of the high-resolution gas mass in its own SUBFIND density estimate (low-resolution gas skipped) and in its star formation (stars of low-resolution gas get the softening type of particle type 3) are not ported (M11, section 27.3) | GADGET-4's SUBFIND and star formation are used (decision 9) | none for adiabatic runs; in zoom runs with GADGET-4's SUBFIND, low-resolution gas enters the density estimate |
 | 25 | MHD (M11b, section 28): `RIEMANN_HLLD` without `MHD` is refused with an explicit message (AREPO's build fails there, because its HLLD solver reads the magnetic field of the states); AREPO's magnetic-field properties of subhaloes (`SubhaloBfldHalo`, `SubhaloBfldDisk`) and the sums of the Powell source terms that AREPO prints with `VERBOSE` are not ported; the offset of a new cell from its parent, along which a split extrapolates the magnetic field, is taken from GADGET-4's integer positions | a configuration AREPO cannot build; GADGET-4's SUBFIND is used (decision 9); integer positions | none for valid configurations; the offset differs from AREPO's at round-off level |
 | 26 | Domain decomposition with `VORONOI` (decision 34, section 29.10): in the decomposition of the simulation (not those of SUBFIND or of the light-cone particles) the gas is balanced by the number of cells; GADGET-4's per-time-bin counts of active gas are not balanced, and without `SELFGRAVITY` neither are its per-time-bin gravity counts (which then only count active cells). AREPO balances one weighted sum of gravity work, particle number and per-time-bin hydro work | user decision: gas follows the dark matter, and the cells are the hydrodynamical load | results change at round-off level (other domains); hydrodynamics without gravity 9 to 14 per cent faster, the cosmological box unchanged within 1.5 per cent. With `HIERARCHICAL_GRAVITY`, the work of cells whose hydrodynamical time bin is below their gravity bin is in no per-bin cost |
+| 27 | Push-down in the gravity time-bin cascade of `HIERARCHICAL_GRAVITY`: when more than 33 per cent of the active particles of a level need a smaller step than their bin allows, all of them move one bin down. GADGET-4 does this only when the level holds all particles (at a full step: the top level, or a lower one if all particles were pushed into it; upstream `time_integration/kicks.cc`); AREPO does it at every level of the cascade (`time_integration/do_gravity_hydro.c`). Found in the full zoom run (section 30.5) | GADGET-4's time integration of gravity is kept (item 3) | other time-bin occupancies when more than 33 per cent of the particles reaching a lower level need a smaller step: in the zoom run AREPO's bin 17 was empty while its top bin was 18 (0.61 <= a < 0.85 and 0.95 <= a <= 0.99; its particles were in bin 16); AREPO's rule only makes steps smaller than the criterion asks for; differences at the level of time-integration errors |
+| 28 | With `HIERARCHICAL_GRAVITY`, AREPO's test in the cascade (`test_if_grav_timestep_is_too_large()`, `time_integration/timestep.c`) also moves a cell down to its hydrodynamical bin, so its cells have equal gravity and hydro bins; GADGET-4's test (`time_integration/timestep.cc`) uses the gravity step only, so a cell's hydro bin can be below its gravity bin (without `HIERARCHICAL_GRAVITY` the port forces the bins equal, decision 3). Found on 2026-12-12 in the review of the zoom results | decision 3 was taken on the wrong description that AREPO does this only without hierarchical gravity; open for the user | cells whose hydro step is smaller than their gravity step get their gravity kicks on the longer step; differences at the level of time-integration errors; not measured |
 
 
 17. Decisions
@@ -917,7 +921,8 @@ Confirmed by the user on 2026-11-10:
 1. Master switch name `VORONOI` (section 3.1).
 2. Solver instance keeps the name `NgbTree` (section 3.3).
 3. Force a cell's gravity time bin down to its hydro time bin when gravity is not hierarchical, as
-   AREPO does (section 4).
+   AREPO does (section 4). (Found on 2026-12-12: AREPO does it with hierarchical gravity as well; the
+   port does not, section 16, item 28; open for the user.)
 4. Drop the connectivity at each domain decomposition instead of porting `domain_DC_update.c`
    (section 6.3). Revisited in M12 (section 29.4); the port is deferred by the user's decision of 2026-12-03 (kept for later).
 5. Make `TREE_BASED_TIMESTEPS` an option under `VORONOI`, as in AREPO (section 9).
@@ -1375,7 +1380,7 @@ Done 2026-11-20 (the tests on 2026-11-14 and 2026-11-20).
 | `time_integration/do_gravity_hydro.c`: `kick_particle()` | `time_integration/kicks.cc` | a gravity kick of a cell changes its velocity, momentum and total energy; used at all six kick sites of GADGET-4 (tree and PM, first and second half, with and without `HIERARCHICAL_GRAVITY`) |
 | `time_integration/timestep.c`: `update_timesteps_from_gravity()` | `time_integration/timestep.cc` | the hydrodynamical timestep of a cell is limited by its gravity timestep after the gravity timesteps are known |
 | `main/run.c`: order of `find_timesteps_without_gravity()` and the gravity half-step | `main/run.cc` | for cells the hydrodynamical timesteps are determined before the gravity half-step, as in AREPO |
-| `do_gravity_hydro.c`: gravity bin of a cell not larger than its hydro bin without `HIERARCHICAL_GRAVITY` | `kicks.cc` | decision 3 of section 17 |
+| `do_gravity_hydro.c`: gravity bin of a cell not larger than its hydro bin without `HIERARCHICAL_GRAVITY` | `kicks.cc` | decision 3 of section 17 (AREPO does it with `HIERARCHICAL_GRAVITY` as well, in `timestep.c`; not ported, section 16, item 28) |
 | `gravity/grav_softening.c`: `get_softeningtype_for_hydro_cell()` | `data/simparticles.h`, set in `create_mesh()` | `ADAPTIVE_HYDRO_SOFTENING` with the cell radius times `GasSoftFactor` |
 
 `mesh_init()` no longer stops runs with gas and gravity; `ADAPTIVE_HYDRO_SOFTENING` is no longer excluded
@@ -2366,8 +2371,8 @@ AREPO's scatter in `arepo/run/scatter/cosmo_box_adiabatic_3d_rcut7_np6`).
 30.5 Zoom simulation (`examples/cosmo_zoom_adiabatic_3d`)
 ---------------------------------------------------------
 
-The full run was put on hold (about 13 hours by the first estimate; the user runs it on a server); its first part, to z = 20,
-ran on this machine (end of this section). The user's MUSIC initial conditions are `ics_zoom_l8`
+The full run was first put on hold (about 13 hours by the first estimate). Its first part, to z = 20, ran on this machine;
+the user then made the whole run on a server (both at the end of this section). The user's MUSIC initial conditions are `ics_zoom_l8`
 (128^3 background, levelmax 8: 84,456 high-resolution and 2,086,595 low-resolution particles) and `ics_zoom_l9` (levelmax 9,
 the example's resolution: 629,640 and 2,208,322); the planned file with a 32^3 background, `ics_zoom_min5_l8` (the default of
 `create.py`), was never produced (MUSIC stopped: "subgrid is larger than half the box").
@@ -2488,8 +2493,109 @@ z = 49.8, 40, 35, 30 and 20:
   of the particles active or fewer gets no PM step and no short-range cut-off; its tree, built from the active particles only
   (`HIERARCHICAL_GRAVITY`), is walked over the whole box with Ewald corrections (below 1024 active particles direct
   summation is used), while AREPO's sub-steps compute only the short-range part. `~/mm-reference/m12/zoomfull/run_both.sh 1`
-  continues from the restart files (same rank numbers) for about 5 hours per call (`TimeLimitCPU` 21000 in both parameter
-  files, which may be raised on restart). The user continues the run on a server.
+  continued from the restart files (same rank numbers) for about 5 hours per call (`TimeLimitCPU` 21000 in both parameter
+  files, which may be raised on restart). The user made the whole run on a server instead (below); the 6-rank restart files
+  are still in `g4/output/restartfiles` and `arepo/output/restartfiles`, next to the server's outputs, which a restart there
+  would overwrite.
+
+**Full run to z = 0** (2026-12-06, on the user's server, 32 ranks per code). Both codes were compiled there from the source
+archives of the first part and started again from the initial conditions (the restart files of the first part need 6 ranks),
+with its output list (15 outputs, z = 50 to 0); the Config options written into the snapshots are those of the first part. The
+outputs and logs were copied back to `~/mm-reference/m12/zoomfull/{g4,arepo}/` (they replace the first part's snapshots), the
+analysis is in `~/mm-reference/m12/zoomfull/analysis_z0/` (five analysts; every item they flagged was re-derived with its own
+scripts by a sceptic). Both runs reached a = 1 without a warning in their logs: GADGET-4 after 13,914 s (12,492 sync points,
+1,151 full steps), AREPO after 11,494 s (12,516 sync points, 1,365 full steps). `check.py` of the test passes in both codes (run
+on the seven outputs of the test's own list, linked from the 15). Halos, profiles and gas statistics agree within the
+expected scatter; three small systematic differences were confirmed (growth amplitude, heating of cold gas, gas in
+low-resolution halos, the last one unexplained):
+
+- **Main halo.** At z = 0, M200c 9.646e13 against 9.588e13 Msun (+0.60 per cent), R200c 655.0 against 653.7 kpc/h, FoF mass
+  -0.69 per cent, centres 10.6 kpc/h apart (0.016 R200c), Vmax -0.16 per cent, spin parameter 0.030 in both, gas inside
+  R200c 0.971 against 0.963 of the cosmic baryon fraction; the closest low-resolution particle is 3.58 (GADGET-4) and 2.50
+  (AREPO) R200c from the centre. From z = 4 to 0, M200c agrees within 1 per cent at every output, and the main progenitors are
+  the same groups. The profiles of dark matter, gas density, specific energy, entropy, radial velocity and velocity dispersion
+  at z = 0, 0.5, 1 and 2 agree to about 1 per cent outside the inner few softening lengths, within the spread of the next
+  three halos. The core entropy differs by 2.4 per cent at z = 0 (about 60 cells; the sign changes between outputs), and
+  the accretion shock lies at 2320 against 2311 physical kpc/h (at the edge of the high-resolution region).
+- **Halos.** 307 against 298 FoF groups and 103 against 108 subhalos at z = 0. The excess of 9 groups is in groups of fewer
+  than 100 particles (230 against 216); with 100 particles or more the counts are 77 against 82, with 1000 or more 13 in
+  both. The differences change sign between outputs. Groups matched by their
+  particles agree in M200c by -0.0014 +- 0.0019 dex in the median (z = 3 to 0, groups of 1000 particles or more), with a
+  scatter of 0.01 dex. Most groups found in one code only are small (fewer than 100 particles, most with fewer than 5
+  high-resolution dark-matter particles); the larger ones are FoF bridges or mergers at a slightly different time, and so
+  is the difference of the FoF mass of the second-largest group (5 per cent; M200c 0.5 per cent). An excess of the gas
+  fraction inside R200c in GADGET-4 (+0.0010 to +0.0014 at a gas fraction of about 0.13, after correcting a mismatched pair;
+  first reported as +0.0017) was not confirmed: about 2.5 sigma before the number of
+  tests is taken into account, not significant for well-centred halos, the opposite sign at z = 0.5. GADGET-4's SUBFIND writes
+  `SubhaloHalfmassRad` and `SubhaloVmaxRad` in physical units, AREPO's in comoving units (upstream conventions).
+- **Gas.** The sums of the gas mass and of `HighResGasMass` stay bitwise constant in GADGET-4 and change by up to 6e-11 (gas
+  mass) and 2.3e-10 (`HighResGasMass`) in AREPO's single-precision output. The numbers of cells agree to 7e-5 at z = 0 (2,262,446 against 2,262,606). Refinements
+  150,443 against 155,283 and derefinements 59,048 against 63,728 give nearly the same net change (+91,395 against +91,555, the 160 cells by which the cell numbers
+  differ): AREPO's extra events are
+  short-lived cells at a few places on the edge of the high-resolution region between a = 0.33 and 0.66, where AREPO's largest
+  step is half GADGET-4's (time steps, below). The density distribution and the density-temperature diagram of the
+  high-resolution gas agree within their noise; no cell has a non-finite or non-positive density, energy or mass
+  (`HighResGasMass` is negative at round-off level, above -5e-7 of the cell mass, in about a million cells in GADGET-4 and
+  30,000 to 150,000 in AREPO). Both codes use the same energy
+  floor (`MinEgySpec` 0.0507646 from `MinGasTemp`; AREPO's `Parameters` group shows the parameter's value 0).
+- **Fields.** The 32-rank runs give the same comparison numbers as the 6-rank runs of the first part at z >= 20, in all
+  printed digits; per cell, the rank count changes the velocities by about 1e-8 at z = 20 (AREPO's runs are bitwise
+  identical at z >= 30), against 2e-3 between the codes: the differences between the codes are deterministic. They grow smoothly; by z = 0 the particles in halos are decorrelated
+  (high-resolution dark matter: median offset 106 kpc/h, 0.27 of its mean spacing; 9 kpc/h in voids; low-resolution dark
+  matter in voids 2.2 kpc/h). The total momentum has drifted by 4.3e-5 (GADGET-4) and 4.9e-5 (AREPO) of the sum of m|p| at
+  z = 0, in nearly the same direction; GADGET-4's drift stayed below 7e-7 to z = 7 and grew as the sub-steps filled (they
+  start at z = 11.8 in both codes and hold about 2,000 particles at z = 7 and 26,000 at z = 5); AREPO's was 1e-5 to 4e-5 from
+  z = 40 on.
+- **Growth amplitude (systematic, 2e-4).** GADGET-4's large-scale density field is larger by 2.2e-4 in amplitude (power
+  +4.5e-4 at k < 0.2 h/Mpc at z = 0), in dark matter and gas alike; otherwise the two fields are the same (1 minus their
+  correlation coefficient is below 2e-7). A linear-theory fit to all outputs needs GADGET-4's force to be larger by 3.9e-4
+  from z = 50 to about z = 20 and equal afterwards (a constant difference at all times is excluded); the amplitude difference
+  has not changed since z of about 5. This is the force difference of the first part, where GADGET-4 agreed with an exact
+  TreePM evaluation; it lasts about 230 steps, not only the first one, and why it fades by z = 20 is not known. At fixed
+  positions, AREPO's potential is also shallower than an exact evaluation, for all particle types; for low-resolution dark
+  matter it scatters about the exact value 18 (z = 40) and 10 (z = 20) times as much as GADGET-4's (high-resolution dark
+  matter 4 and 2 times; for gas the scatters are similar). This makes up most of the difference of the potential energies in `energy.txt` (with the
+  conventions above taken out) at z >= 20, about half at z = 5 and a tenth at z = 0; at z = 0 GADGET-4's kinetic energy is
+  higher by 4.4e-4 and its potential energy lower by 7.5e-4, mostly from the larger amplitude. The Layzer-Irvine residuals
+  are 1.7e-2 of the source integral at z = 0 in both codes; to z = 1 AREPO's shallower potential more than accounts for
+  their difference (130 to 160 per cent; the rest has the sign of AREPO's weaker force); at z = 0 (4 per cent of the
+  residuals) the difference comes mostly from a part that builds up after a = 0.63, at the same time as the time steps of
+  the codes diverge (below); a link was not tested.
+- **Heating of cold gas (systematic, 3e-3 in u).** The same cells are hotter in GADGET-4: mean difference of ln u for the
+  low-resolution gas +1.9e-4 at z = 20, +7.5e-4 at z = 10 and +3.5e-3 at z = 0, largest in voids and absent in halos. Both
+  codes raise the entropy of this gas far above its initial value (mean ln(A/A_0) = 13.6 by z = 0 in both, no cell below
+  it); from z = 10 on, GADGET-4's extra heating is on average 2 to 3e-4 of the entropy both generate (4e-5 at z = 40,
+  1.3e-4 at z = 20); it is largest in weakly heated gas and about zero in the most heated gas. Per cell it follows the
+  excess of GADGET-4's local velocity differences (correlation 0.5 to 0.6 at z = 40 to 20) and, more weakly (0.3 to 0.4),
+  the same excess measured on the partner dark-matter particle, which has no hydrodynamics. The time steps are nearly the
+  same while most of the offset builds up: all particles on one step to z = 15 (301 steps), then the same largest step and
+  nearly the same sub-steps until a = 0.35 (z = 1.85), by when about 86 per cent of the z = 0 offset exists. The routines
+  that change the energy are AREPO's. It is therefore most likely, at least in large part, the imprint of the larger amplitude on the small-scale velocity field, heated alike by the same Godunov scheme. In a second
+  verification, fits against the local excess of velocity or displacement leave 24 to 75 per cent of it at zero excess, so
+  a hydrodynamical part of up to that size is not excluded; separating the two would need another run.
+- **Gas in low-resolution halos (systematic, unexplained).** At z = 1 the gas of halos more than 4 Mpc/h from the
+  high-resolution region (only unrefinable cells) is more concentrated in GADGET-4: gas denser than 200 times the mean
+  +1.2 +- 0.2 per cent, gas inside 0.5 R200m +0.5 per cent, inside R200m +0.1 per cent, with the dark matter equal within 0.2
+  per cent; inside 0.5 R200m and R200m +0.5 and +0.3 per cent at z = 0.5, +0.5 and +0.2 per cent at z = 0; nothing at z = 3
+  and 2. The growth amplitude accounts for +0.08 per cent. It starts where the largest steps of the codes differ, the
+  probable cause (not tested).
+- **Time steps.** AREPO's time-step limit from the PM displacement halves its largest step from a = 0.35 on (top bin 18
+  instead of 19); GADGET-4 has no such limit (`TREEPM_NOTIMESPLIT`) and stays on bin 19 until a = 0.62, when more than a
+  third of its particles need a smaller step (33.0 per cent at the first of 126 such steps) and all move one bin down.
+  AREPO's push-down at every level of the cascade (section 16, item 27) leaves its bin 17 empty while its top bin is 18: for
+  0.61 <= a < 0.85 (6.0 to 8.1e5 particles in bin 16 instead) and again for 0.95 <= a <= 0.99 (8.5 to 8.7e5).
+  Independently, GADGET-4 has 3 to 8 per cent fewer particles in bins 15 and below from a = 0.3 on (bins 16 and below agree
+  within 0.5 per cent before); the cause was not identified (AREPO's cells also take their hydro bin as gravity bin,
+  section 16, item 28). The smallest bin is 14 in both (d ln a = 1.2e-4). GADGET-4 computes
+  the PM force 2,745 times against AREPO's 1,366 (at every force computation with more than 10 per cent of the particles
+  active, sub-steps included). Its
+  flux limiter reduced 14,169 fluxes against 4,517, mostly at its larger steps between a = 0.33 and 0.67.
+- **Cost.** 13,914 s against 11,494 s (1.21, as on the laptop). Gravity walk 6,837 s against 4,504 s: 0.94 times the force
+  evaluations but 1.35 times the interactions (374 against 260 per evaluation; on sub-steps with 10 per cent of the particles
+  active or fewer, which have no PM step and no short-range cut-off in GADGET-4, 488 against 192). Tree construction 504 s
+  against 127 s for all trees (GADGET-4's timer includes the neighbour trees; AREPO's 127 s are its tree timer, 64 s, plus
+  its separate neighbour-tree timer, 62 s); about 6 times for the gravity trees alone (389 s against 64 s). Mesh construction 3,594 s against 3,908 s, hydrodynamics 1,252 s against 1,276 s, PM 379 s against 285 s.
+  Memory allocated on task 0 at most 339 MB against 265 MB.
 
 30.6 Not tested
 ---------------

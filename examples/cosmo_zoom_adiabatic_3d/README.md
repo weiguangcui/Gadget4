@@ -3,9 +3,9 @@
 Cosmological zoom simulation with adiabatic gas: AREPO's `cosmo_zoom_gravity_only_3d` with gas cells split off all dark-matter
 particles at start-up (`GENERATE_GAS_IN_ICS`, `SPLIT_PARTICLE_TYPE=2+4`), mesh regularization, refinement and derefinement of
 the high-resolution gas only (`REFINEMENT_HIGH_RES_GAS`) and adaptive gas softening. It is not an AREPO example; the test
-definition, with AREPO's settings, is in `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/`. The full run is on hold
-(user decision of 2026-11-10; the user runs it on a larger server). The first estimate was about 13 hours on 8 ranks; the
-measured first part (below) points to about a day per code on 6 ranks of this machine.
+definition, with AREPO's settings, is in `~/mm-reference/extra-examples/cosmo_zoom_adiabatic_3d/`. The full run was put on
+hold on this machine (user decision of 2026-11-10; about a day per code on 6 ranks, from its first part below) and made by
+the user on a server (32 ranks, about 4 hours per code; below).
 
 - `create.py <directory>` copies the zoom initial conditions (dark matter only, made by the user with MUSIC in
   `~/mm-reference/music-src/`) and writes the output list (z = 50, 4, 3, 2, 1, 0.5, 0). Its default file,
@@ -46,3 +46,18 @@ starts at the same step in both codes, and by z = 20 the refined cells lie at th
 13 to 20 hours per code with both running side by side on this machine. In both codes the low-resolution particles get the
 5 kpc/h softening class (chosen by mass with `INDIVIDUAL_GRAVITY_SOFTENING`); `SofteningComovingClass2` is used by no
 particle.
+
+Full run on the user's server (2026-12-06, 32 ranks per code, both from the start, `ics_zoom_l8`, the first part's output
+list; section 30.5 of `documentation/moving_mesh_design.md`; outputs and analysis in `~/mm-reference/m12/zoomfull/`):
+`check.py` passes in both codes (on the seven outputs of the test's list); halos, profiles and gas statistics agree within the
+expected scatter, apart from three small systematic differences (below). Main halo at
+z = 0: M200c 9.646e13 against 9.588e13 Msun (+0.6 per cent), R200c 0.967 against 0.965 Mpc, centres 10.6 kpc/h apart, gas
+inside R200c 0.971 against 0.963 of the cosmic baryon fraction, profiles within about 1 per cent outside the inner few
+softening lengths. Group and subhalo counts (307 against 298, 103 against 108) differ only for small objects; groups matched
+by their particles agree in M200c to 0.3 per cent in the median. The three systematic differences: GADGET-4's large-scale
+amplitude is higher by 2.2e-4 (its force was larger by about 4e-4 before z = 20, and AREPO is the code that departs from an
+exact TreePM evaluation); its low-resolution gas is hotter by 0.35 per cent in u at z = 0 (mean; largest in the cold gas of
+voids, none in halos), most likely, at least in part, from the same cause; and the gas of low-resolution halos is more
+concentrated in GADGET-4 at z = 1 (gas denser than 200 times the mean +1.2 per cent, gas inside 0.5 R200m +0.5 per cent),
+probably from AREPO's smaller largest step (its time-step limit from the PM displacement, which GADGET-4 does not have with
+`TREEPM_NOTIMESPLIT`). Wall-clock time 3.87 h against 3.19 h (1.21).
