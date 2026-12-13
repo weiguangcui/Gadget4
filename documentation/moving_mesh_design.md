@@ -910,7 +910,7 @@ footprint. Measured in M12 (section 29.6): 2.1 kB per cell in 2D, 3.1 to 4.2 kB 
 | 25 | MHD (M11b, section 28): `RIEMANN_HLLD` without `MHD` is refused with an explicit message (AREPO's build fails there, because its HLLD solver reads the magnetic field of the states); AREPO's magnetic-field properties of subhaloes (`SubhaloBfldHalo`, `SubhaloBfldDisk`) and the sums of the Powell source terms that AREPO prints with `VERBOSE` are not ported; the offset of a new cell from its parent, along which a split extrapolates the magnetic field, is taken from GADGET-4's integer positions | a configuration AREPO cannot build; GADGET-4's SUBFIND is used (decision 9); integer positions | none for valid configurations; the offset differs from AREPO's at round-off level |
 | 26 | Domain decomposition with `VORONOI` (decision 34, section 29.10): in the decomposition of the simulation (not those of SUBFIND or of the light-cone particles) the gas is balanced by the number of cells; GADGET-4's per-time-bin counts of active gas are not balanced, and without `SELFGRAVITY` neither are its per-time-bin gravity counts (which then only count active cells). AREPO balances one weighted sum of gravity work, particle number and per-time-bin hydro work | user decision: gas follows the dark matter, and the cells are the hydrodynamical load | results change at round-off level (other domains); hydrodynamics without gravity 9 to 14 per cent faster, the cosmological box unchanged within 1.5 per cent. With `HIERARCHICAL_GRAVITY`, the work of cells whose hydrodynamical time bin is below their gravity bin is in no per-bin cost |
 | 27 | Push-down in the gravity time-bin cascade of `HIERARCHICAL_GRAVITY`: when more than 33 per cent of the active particles of a level need a smaller step than their bin allows, all of them move one bin down. GADGET-4 does this only when the level holds all particles (at a full step: the top level, or a lower one if all particles were pushed into it; upstream `time_integration/kicks.cc`); AREPO does it at every level of the cascade (`time_integration/do_gravity_hydro.c`). Found in the full zoom run (section 30.5) | GADGET-4's time integration of gravity is kept (item 3) | other time-bin occupancies when more than 33 per cent of the particles reaching a lower level need a smaller step: in the zoom run AREPO's bin 17 was empty while its top bin was 18 (0.61 <= a < 0.85 and 0.95 <= a <= 0.99; its particles were in bin 16); AREPO's rule only makes steps smaller than the criterion asks for; differences at the level of time-integration errors |
-| 28 | With `HIERARCHICAL_GRAVITY`, AREPO's test in the cascade (`test_if_grav_timestep_is_too_large()`, `time_integration/timestep.c`) also moves a cell down to its hydrodynamical bin, so its cells have equal gravity and hydro bins; GADGET-4's test (`time_integration/timestep.cc`) uses the gravity step only, so a cell's hydro bin can be below its gravity bin (without `HIERARCHICAL_GRAVITY` the port forces the bins equal, decision 3). Found on 2026-12-12 in the review of the zoom results | decision 3 was taken on the wrong description that AREPO does this only without hierarchical gravity; open for the user | cells whose hydro step is smaller than their gravity step get their gravity kicks on the longer step; differences at the level of time-integration errors; not measured |
+| 28 | With `HIERARCHICAL_GRAVITY`, AREPO's test in the cascade (`test_if_grav_timestep_is_too_large()`, `time_integration/timestep.c`) also moves a cell down to its hydrodynamical bin, so its cells have equal gravity and hydro bins; GADGET-4's test (`time_integration/timestep.cc`) uses the gravity step only, so a cell's hydro bin can be below its gravity bin (without `HIERARCHICAL_GRAVITY` the port forces the bins equal, decision 3). Found on 2026-12-12 in the review of the zoom results | decision 3 was taken on the wrong description that AREPO does this only without hierarchical gravity; the user decided on 2026-12-13 not to port AREPO's rule (decision 41) | cells whose hydro step is smaller than their gravity step get their gravity kicks on the longer step; differences at the level of time-integration errors; not measured |
 
 
 17. Decisions
@@ -922,7 +922,7 @@ Confirmed by the user on 2026-11-10:
 2. Solver instance keeps the name `NgbTree` (section 3.3).
 3. Force a cell's gravity time bin down to its hydro time bin when gravity is not hierarchical, as
    AREPO does (section 4). (Found on 2026-12-12: AREPO does it with hierarchical gravity as well; the
-   port does not, section 16, item 28; open for the user.)
+   port does not, section 16, item 28. The user decided on 2026-12-13 not to port AREPO's rule: decision 41.)
 4. Drop the connectivity at each domain decomposition instead of porting `domain_DC_update.c`
    (section 6.3). Revisited in M12 (section 29.4); the port is deferred by the user's decision of 2026-12-03 (kept for later).
 5. Make `TREE_BASED_TIMESTEPS` an option under `VORONOI`, as in AREPO (section 9).
@@ -1011,6 +1011,10 @@ Decided by the user on 2026-12-05 (section 30):
     with `PLACEHIGHRESREGION` when the high-resolution region spans 1/8 of the box or more (30.5). This concerns only this
     test: `PLACEHIGHRESREGION` and `HRPMGRID` remain available with cells and were tested with initial conditions whose
     region was made smaller (30.5).
+41. With `HIERARCHICAL_GRAVITY`, a cell's gravity time bin is not forced down to its hydro time bin (section 16, item 28):
+    the user does not consider AREPO's rule a reasonable choice, nor the likely main cause of the differences of the zoom
+    run (2026-12-13). Instead, the comparison of the cosmological box is repeated with 2 x 128^3 particles in a 12.5 Mpc/h box
+    (section 30.7).
 
 Still a proposal:
 
@@ -2454,9 +2458,10 @@ z = 49.8, 40, 35, 30 and 20:
   the deficit in the component that follows the PM force (3.3e-4 and 8.4e-4), and for high-resolution particles AREPO's
   short-range component is weak as well. AREPO's random force errors against the evaluation are also larger: rms 5.0e-4 and
   5.2e-3, against GADGET-4's 1.6e-4 and 7.6e-4. GADGET-4 conserves the total momentum to 3.7e-7 of the sum of m|p| (at most),
-  AREPO to 3.7e-5 (40 to 200 times worse at the five outputs). The cause inside AREPO was not found: its PM potential
+  AREPO to 3.7e-5 (40 to 200 times worse at the five outputs). The cause inside AREPO was not found at first (its PM potential
   normalisation agrees with GADGET-4's to 2.5e-6, and a first-order estimate of the error of `MULTIPLE_NODE_SOFTENING`
-  points opposite to its momentum drift.
+  points opposite to its momentum drift); it is AREPO's tree walk at `ErrTolForceAcc` = 0.0025 (found on 2026-12-13,
+  section 30.7).
 - **Mass, refinement, time steps.** GADGET-4's sums of the gas mass and of `HighResGasMass` are bitwise the same in all
   snapshots; AREPO's change only by the rounding of its single-precision output (up to 2e-10). Refinement starts at the same
   sync point (155, z = 27.13) in both codes, and by z = 20 the refined cells of both codes lie at the same four places
@@ -2551,7 +2556,8 @@ low-resolution halos, the last one unexplained):
   correlation coefficient is below 2e-7). A linear-theory fit to all outputs needs GADGET-4's force to be larger by 3.9e-4
   from z = 50 to about z = 20 and equal afterwards (a constant difference at all times is excluded); the amplitude difference
   has not changed since z of about 5. This is the force difference of the first part, where GADGET-4 agreed with an exact
-  TreePM evaluation; it lasts about 230 steps, not only the first one, and why it fades by z = 20 is not known. At fixed
+  TreePM evaluation; it lasts about 230 steps, not only the first one, and why it fades by z = 20 is not known. The force
+  difference is AREPO's tree-walk error at the common `ErrTolForceAcc` (30.7). At fixed
   positions, AREPO's potential is also shallower than an exact evaluation, for all particle types; for low-resolution dark
   matter it scatters about the exact value 18 (z = 40) and 10 (z = 20) times as much as GADGET-4's (high-resolution dark
   matter 4 and 2 times; for gas the scatters are similar). This makes up most of the difference of the potential energies in `energy.txt` (with the
@@ -2601,3 +2607,47 @@ low-resolution halos, the last one unexplained):
 ---------------
 
 2D and plain 1D meshes with self-gravity (decision 37); `ISOTHERM_EQS` and stretched boxes are refused (decision 38).
+
+30.7 Cosmological box with 2 x 128^3 particles (user request of 2026-12-13)
+-------------------------------------------------------------------------
+
+To check the differences of the zoom run in a uniform box, the comparison of `cosmo_box_adiabatic_3d` is repeated with
+128^3 dark-matter particles and 128^3 cells in a 12.5 Mpc/h box (decision 41), in both codes with the settings of the
+example scaled to the new resolution: `PMGRID=256`, `RCUT=7` in both codes, softening 2.5 comoving and 1.25 physical kpc/h
+(6 and 3 in the 7.5 Mpc/h box of 32^3), no `HIERARCHICAL_GRAVITY` and a separate PM time step (no
+`TREEPM_NOTIMESPLIT`), so that the time-step deviations 27 and 28 hardly act. Initial conditions at z = 127 from GADGET-4's
+N-GenIC (2LPT, Eisenstein & Hu, Planck 2015, sigma8 0.8159, n_s 0.9667; rms displacement 0.28 of the particle spacing),
+gas added as by the example's `create.py`; 12 outputs from the first step (z = 125.8) to z = 0. Everything is in
+`~/mm-reference/m12/box128/` (`create_box128.py`, `icgen/`, `g4/`, `arepo/`); `server_box128.tar.gz` holds the source
+archives, settings, initial conditions, `run_both.sh` and build notes for the user's server, tested here (build from the
+archives and start). On 6 ranks per code side by side a step at z = 120 takes 72 s (GADGET-4) and 63 s (AREPO); the full run
+(about 1.5 to 3 days here) is made by the user on the server, without a second AREPO run for the scatter (user decision).
+
+**First step** (local runs, `box128/analysis_local/`). The momentum change of the first step was compared with an exact
+TreePM evaluation as in the zoom run (30.5), now with the exact accelerations at both ends of the step (initial positions
+and first-step positions), which removes the assumption that the force grows as a (it grows 1.002 times as fast here):
+
+- Both codes kick the first step by 1.16e-3 too little, for every particle alike (in GADGET-4 the deviation from the
+  evaluation has a random part of only 9e-6). The cause is the look-up of the kick factor, identical in both codes
+  (GADGET-4 `time_integration/driftfac.cc`, AREPO `time_integration/driftfac.c`, from GADGET-2): the factor is tabulated at
+  1000 points in ln a, and for times in the second interval of the table (index 1) it is extrapolated from the first
+  interval (`u * table[0]`) instead of interpolated. The integrand grows as a^0.5, so the kick to a time in that interval
+  is too small by 0.24 per cent of one table interval. Only times within the first 2/1000 of the run's range in ln a are
+  affected, and the error cancels in the next step (kicks are differences of the tabulated integral), so the runs are not
+  changed beyond a transient; only a snapshot written in that interval shows it. The first step of the zoom run ended
+  inside the first interval and was not affected. Upstream behaviour of both codes; not changed.
+- With the codes' kick factor in the evaluation, GADGET-4's first kick agrees with the exact one to 7e-7 (random part 9e-6).
+  AREPO's is larger by 3.7e-4 (random part 4.9e-4); AREPO's output acceleration (`OUTPUTACCELERATION`) shows the same:
+  +3.65e-4 in the component that follows the PM force, median error 3.6e-4 per particle. It is not a shift of the PM grid
+  read-out, not AREPO's short-range table (127 single-precision entries; changes the forces by 1e-6), and not its Green's
+  function, deconvolution or finite differences (identical to GADGET-4's). It is AREPO's tree walk: with
+  `ErrTolForceAcc` = 0.0005 instead of 0.0025, AREPO agrees with the exact acceleration to 4e-7 (random part 1.7e-5).
+  At the same nominal tolerance AREPO opens fewer nodes than GADGET-4 (whose walk does 1.35 times the interactions in the
+  zoom run, section 29 and 30.5), and part of its error follows the large-scale force, with a sign that depends on the setup.
+- The same holds for the zoom run (30.5): AREPO with `ErrTolForceAcc` = 0.0005 (one step, 6 ranks) agrees with the exact
+  first kick of the low-resolution dark matter to +1.6e-5 (GADGET-4 +1.4e-5, AREPO at 0.0025 -3.2e-4), with a random part of
+  1.3e-4 instead of 4.8e-4; for high-resolution dark matter AREPO's deficit halves (-1.09e-3 to -5.6e-4; GADGET-4 -1.8e-4,
+  where the evaluation's treatment of mixed softenings limits the comparison). The larger growth amplitude of GADGET-4 in
+  the zoom run (30.5) is therefore AREPO's tree-force error at the common `ErrTolForceAcc`, not an error of the port. In this
+  box AREPO's error has the opposite sign at the first step, so AREPO's large-scale amplitude is expected to be the larger
+  one early in the run.

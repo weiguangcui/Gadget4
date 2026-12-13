@@ -958,4 +958,14 @@ Progress on 2026-11-22:
   longer calls the kick structure the same. Review of the text against the data (two reviewers, a sceptic each): 37
   findings kept (several overlapping) and applied. Found in the review: with `HIERARCHICAL_GRAVITY`, AREPO also forces a cell's gravity bin down to its hydro
   bin (in its cascade test, `timestep.c`); the port does not, and section 4 and decision 3 had described AREPO wrongly.
-  Logged as deviation 28; whether to port it is open for the user. Design section 30.5, example README.
+  Logged as deviation 28; the user decided on 2026-12-13 not to port it (decision 41). Design section 30.5, example README.
+- 2026-12-13: user decision 41: deviation 28 is not ported (not considered reasonable, nor the likely main cause);
+  instead the cosmological box is repeated with 2 x 128^3 particles in 12.5 Mpc/h (design section 30.7). Initial
+  conditions from GADGET-4's N-GenIC, settings of `cosmo_box_adiabatic_3d` scaled; package for the user's server
+  (`~/mm-reference/m12/box128/server_box128.tar.gz`, tested by building from the archives); the full run (about 1.5 to 3
+  days on this laptop) is made by the user, without an AREPO scatter run. First-step analysis: both codes under-kick the
+  first step by 1.16e-3 through the same upstream table look-up of the kick factor (transient, cancels after the second
+  table interval); with it, GADGET-4's first kick agrees with the exact one to 7e-7, AREPO's is 3.7e-4 too large, and this
+  error, as the zoom run's force deficit of AREPO's low-resolution particles (-3.2e-4), vanishes with `ErrTolForceAcc`
+  0.0005: AREPO's tree walk is less accurate at the common tolerance. Pending: analysis of the full run when the user has
+  copied it back.
