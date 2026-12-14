@@ -969,3 +969,17 @@ Progress on 2026-11-22:
   error, as the zoom run's force deficit of AREPO's low-resolution particles (-3.2e-4), vanishes with `ErrTolForceAcc`
   0.0005: AREPO's tree walk is less accurate at the common tolerance. Pending: analysis of the full run when the user has
   copied it back.
+- 2026-12-14: analysis of the full 2 x 128^3 box run (user's server, 32 ranks per code, outputs in
+  `~/mm-reference/m12/box128/server_runs/`); five analysts plus a sceptic each (`box128/analysis_server/`), then force tests
+  restarted at z = 31 and 15 (`box128/forcetest/`, both codes at `ErrTolForceAcc` 0.0025 and 0.0005, exact TreePM for all
+  particles) and a check of the energy floor (`box128/floorheat/`), each with a sceptic. The prediction holds: AREPO's
+  large-scale amplitude is the larger one (P -2.8e-4 at z = 31, -2.45e-4 at z = 0; opposite sign to the zoom, as AREPO's
+  first-step tree error predicts). At 4 to 16 h/Mpc both codes' forces are too weak at 0.0025, AREPO's more (GADGET-4
+  stronger by 3e-4 to 6e-4 at z = 31 and 15), so GADGET-4's small-scale amplitude is larger and its voids emptier. The cold
+  gas is again hotter in GADGET-4 (+1.1e-3 in ln u at z = 7, +3.4e-3 at z = 2), as in the zoom, but it follows the
+  small-scale amplitude, not the large-scale one: the zoom's explanation is revised (design 30.5, 30.7). The driver is
+  gravitational (the dark matter carries the same excess); the floor and the energy code paths behave the same in both codes.
+  Halos, field statistics, refinement and conservation agree; `check.py` fails only the halo-centre criterion (potential
+  minimum in small halos, as AREPO's own scatter in the 32^3 box). Time stepping is identical in this setup (deviations 27
+  and 28 cannot act without `HIERARCHICAL_GRAVITY`); the zoom's time-bin differences are absent. Costs are not comparable
+  (different hosts; 85 million failed OpenMPI single-copy transfers in AREPO's run). Design section 30.7.

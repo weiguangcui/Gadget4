@@ -2579,6 +2579,9 @@ low-resolution halos, the last one unexplained):
   that change the energy are AREPO's. It is therefore most likely, at least in large part, the imprint of the larger amplitude on the small-scale velocity field, heated alike by the same Godunov scheme. In a second
   verification, fits against the local excess of velocity or displacement leave 24 to 75 per cent of it at zero excess, so
   a hydrodynamical part of up to that size is not excluded; separating the two would need another run.
+  Revised by the 128^3 box (30.7): there the large-scale amplitude favours AREPO, yet the cold gas is again hotter in
+  GADGET-4 by the same amount; the excess follows GADGET-4's larger small-scale (4 to 16 h/Mpc) amplitude, which comes from
+  AREPO's weaker tree force at those scales. The zoom's small-scale amplitude was not measured.
 - **Gas in low-resolution halos (systematic, unexplained).** At z = 1 the gas of halos more than 4 Mpc/h from the
   high-resolution region (only unrefinable cells) is more concentrated in GADGET-4: gas denser than 200 times the mean
   +1.2 +- 0.2 per cent, gas inside 0.5 R200m +0.5 per cent, inside R200m +0.1 per cent, with the dark matter equal within 0.2
@@ -2651,3 +2654,104 @@ and first-step positions), which removes the assumption that the force grows as 
   the zoom run (30.5) is therefore AREPO's tree-force error at the common `ErrTolForceAcc`, not an error of the port. In this
   box AREPO's error has the opposite sign at the first step, so AREPO's large-scale amplitude is expected to be the larger
   one early in the run.
+
+**Full run** (2026-12-14, on the user's server, 32 ranks per code; outputs and logs in `box128/server_runs/{g4,arepo}/`, the
+`ics.hdf5` links there point to a file that was not copied, the same file as `box128/g4/ics.hdf5`). Both codes reached a = 1
+without a warning: GADGET-4 after 11,674 s (15,576 sync points), AREPO after 11,942 s (15,798). Analysis in
+`box128/analysis_server/` (five analysts: growth, field statistics, gas thermodynamics, halos, conservation/logs/cost; every
+finding re-derived from scratch by a sceptic in `verify_*`), and two follow-up tests in `box128/forcetest/` and
+`box128/floorheat/` (each with a sceptic, `box128/verify_forcetest/`, `box128/verify_floorheat/`). The 32-rank first step
+reproduces the local 6-rank one to 3e-8 (velocities) in both codes, against 3.7e-4 between the codes: the differences between
+the codes are deterministic. Results:
+
+- **Large-scale amplitude: the prediction holds.** AREPO's density field is the larger one at k < 2 h/Mpc at every output:
+  P_G4/P_AREPO - 1 for dark matter at k < 1 h/Mpc (13 independent modes, k_f = 0.503 h/Mpc) -2.80e-4 +- 0.19e-4 at z = 31
+  (all 13 modes negative), -2.4e-4 at z = 7, -1.9e-4 at z = 1, -2.45e-4 +- 0.6e-4 at z = 0, in gas alike to z of about 2; 1
+  minus the correlation coefficient below 3e-8. Matched dark-matter displacements and the kinetic energy show the same
+  (K_DM -2.9e-4 at z = 31, negative to z of about 3). The size is about half the zoom's, with the opposite sign, as AREPO's
+  first-step force error (+3.7e-4 here, -3.2e-4 in the zoom) predicts. The integrated force difference, int eps d ln a =
+  -2.06e-4 +- 0.18e-4, is 56 times the first step's own share, so AREPO's excess lasted beyond the first step; how long is
+  not constrained (no output between z = 125.8 and 31). At z = 31 and 15 it no longer exists (force tests below), and the
+  large-scale deficit of GADGET-4 shrinks after z = 31 (14 to 30 per cent by z = 2).
+- **Small-scale amplitude: GADGET-4 is the larger one.** At k = 4 to 16 h/Mpc, GADGET-4's displacements are larger from
+  z = 15 to 2 (+1.1e-4 at z = 15, +2.4e-4 to +5e-4 at z = 7 to 2, dark matter and gas alike), visible in the velocities at
+  z = 31. GADGET-4's voids are emptier from z = 7 on (volume with rho < 0.1 mean +3.7e-5 at z = 7 to +5.2e-4 at z = 2, 8 of 8
+  octants; confirmed by ID without a grid), with a sharper contrast between voids and walls.
+- **Force tests at z = 31 and 15** (`forcetest/`): both codes and both tolerances started from the same snapshot (AREPO's
+  snap_001 or snap_002; repeated from GADGET-4's snap_001) and wrote the acceleration at the start (AREPO
+  `OUTPUTACCELERATION`, GADGET-4 `OUTPUT_ACCELERATION`); the sceptic computed an exact TreePM force for all 4.2 million
+  particles. At 8 to 32 k_f (4 to 16 h/Mpc) both codes at `ErrTolForceAcc` = 0.0025 underestimate the force, AREPO more:
+  dark matter at 8-16 k_f GADGET-4 -4.2e-4 (z = 31) and -1.4e-3 (z = 15), AREPO -7.2e-4 and -1.8e-3, so GADGET-4's force is
+  stronger by +3.0e-4 and +3.75e-4 (16-32 k_f: +0.6e-4 and +5.9e-4; gas +3e-4 to +5e-4; errors 1e-5 to 2e-5). At 32-64 k_f
+  at z = 31 both codes are too strong and AREPO is stronger by 8e-4, matching GADGET-4's smaller displacements there. The
+  linear response to the measured difference reproduces the 8-16 k_f velocity excess at z = 15 (+2.68e-4 against +2.79e-4)
+  and 68 (z = 15) to 91 per cent (z = 7) of the displacement excess; 30 to 55 per cent stays unexplained in some shells.
+  GADGET-4 at 0.0005 is within 1.6e-6 of the exact force at z = 31 (7e-5 too weak at 8-16 k_f at z = 15); AREPO at 0.0005
+  is still 2.0e-4 too weak there. At large scales AREPO at 0.0025 is now too weak (PM-like part -1.1e-4 at z = 31, -2.6e-4
+  at z = 15) and GADGET-4 slightly stronger (+3e-5, 1.6 sigma at z = 31). GADGET-4 opens more nodes at the same tolerance
+  (it also applies `ErrTolThetaMax`; 1.30 times AREPO's interactions over the run). So both systematic differences of the
+  dark matter, large and small scales, are AREPO's larger tree-force error, which has a different sign on different scales
+  and at different times.
+- **Heating of cold gas.** The zoom's difference appears again with the same size and time course: matched cells are hotter
+  in GADGET-4, d ln u = -1.3e-4 at z = 31 (AREPO hotter), then +3.0e-4 (z = 15), +1.1e-3 (z = 7), +3.4e-3 (z = 2), +2.5e-3
+  +- 1.0e-3 (z = 0), in voids up to +6e-3 in ln A, none in halos; the most heated gas is cooler in GADGET-4 at z = 15 and 7.
+  It does not follow the large-scale amplitude, which favours AREPO, so the zoom's explanation (30.5, the imprint of
+  GADGET-4's larger large-scale amplitude) is wrong as stated. It follows the small-scale amplitude: in the Lagrangian
+  regions of the cold gas that carries the excess, GADGET-4's dark-matter displacement excess at z = 7 is +5.8e-4 (8-16 k_f)
+  and +1.2e-3 (16-32 k_f), and the gas follows the dark matter there within 1 to 5 per cent. By gravity alone, a gas-only
+  excess could give the dark matter at most about a fifth of itself; the dark matter carries 77 to 104 per cent. The driver
+  is therefore gravitational (the tree-force difference above), and the identical hydrodynamics turns the larger local flow
+  amplitude into heat (non-adiabatic heating of 2 to 5 times the local amplitude excess; adiabatically GADGET-4's emptier voids
+  would be colder). The energy floor (`MinEgySpec`, bitwise the same in both codes) cannot create it: clipping only raises the
+  colder code's u, and GADGET-4 has slightly less gas at the floor. The energy code paths (update of u with the floor, energy
+  kick, refinement and derefinement, limiters) behave the same. A small gas-specific part is not explained: at z = 31 the gas
+  velocity excess at 16-32 k_f is 1.5e-4 above the dark matter's (10 times AREPO's first-step force difference between the
+  gas and dark-matter lattices), +1.0e-4 at z = 15, gone by z = 7. Globally, the mass-weighted <ln T> is higher in GADGET-4
+  by 2.5e-4 (z = 15) to 2.7e-3 (z = 3), its total thermal energy lower by 0.03 to 0.13 per cent at z = 31 to 7 (hot gas
+  cooler), and the fraction of gas above 1e5 K agrees within 2e-4.
+- **Field statistics.** The `compare_fields.py` metrics, adapted to 128^3 with AREPO's run as reference, are 3 to 10 times
+  below those of the 32^3 comparison (as expected from 64 times the particles) and below its floors at every output. The gas
+  power at k = 12 to 32 h/Mpc is higher in GADGET-4 by 0.4 to 2.9 per cent from z = 0.5 on (1 to 2.9 sigma per output, not
+  established), and lower by 2e-3 to 4e-3 at k = 2 to 12 h/Mpc at z = 0 (not established). Refinements 235,490 against
+  234,649, derefinements 404,245 against 403,901, first refinement at the same sync point; GADGET-4 ends with 497 more cells.
+  The gas mass is conserved bitwise in both codes and the two totals are bitwise equal at all outputs (AREPO writes double
+  precision here). No cell has a non-finite or non-positive density, energy or mass.
+- **Halos.** Group and subhalo counts agree within about 2 sigma of a sub-volume jackknife at every output (z = 7 to 0), and
+  the mass functions within their errors (8 of about 200 correlated thresholds beyond 1.9 sigma). 96 to 100 per cent of
+  groups with 100 or more dark-matter particles are matched by their particles; matched groups agree in M200c within 1e-3
+  dex in the median (scatter 0.006 dex above 1000 particles), and in FoF mass, Vmax and spin; the unmatched large groups are
+  FoF bridges or mergers at a slightly different time. `check.py` of the 32^3 box, unchanged, fails only the position part
+  of criterion c at all outputs (median offset 0.12 to 0.16 R200c against 0.1): the centres of small halos are rarely the
+  same particle (19 per cent of pairs at z = 7, under 4 per cent at z <= 3) and the offset is twice the displacement of
+  their members at z = 7, i.e. the choice of the potential minimum in flat cores; AREPO's own scatter in the 32^3 box was
+  0.05 to 0.16. The zoom's excess of dense gas in low-resolution halos (+1.2 per cent at z = 1) is not seen: -0.25 +- 0.16
+  per cent here, and about -0.1 per cent of gas inside R200c of matched halos (-0.0012 +- 0.0004 as an inverse-variance mean
+  over correlated outputs). The setups differ in more than the time steps (the zoom's low-resolution particles are 512 times
+  heavier and its low-resolution cells cannot refine), so this does not identify the zoom's cause. The 10 largest halos agree
+  in their profiles within 0.5 per cent between 0.1 and 1 R200c; a lower core entropy in GADGET-4 (0.03 to 0.1 R200c) is
+  not established (0.7 to 2.4 sigma).
+- **Time steps.** Without `HIERARCHICAL_GRAVITY` both codes assign bins with the same rule (a cell's bin is the smaller of
+  its gravity and hydro bins, GADGET-4 `kicks.cc`, AREPO `do_gravity_hydro.c`), so deviations 27 and 28 cannot act. Both
+  runs have the same 1372 full steps and 1373 PM steps at identical times, the same history of the top bin and the first
+  sub-step at the same time; the summed active work agrees to 1e-4; the lowest occupied bin is 12 in both. The zoom's
+  shortfall of GADGET-4 particles in bins 15 and below (3 to 8 per cent) is absent (bins 16 and below: -0.12 +- 0.03 per
+  cent). The zoom's time-bin differences therefore come from a setting only the zoom has (`HIERARCHICAL_GRAVITY` with
+  deviations 27 and 28, `TREEPM_NOTIMESPLIT` in GADGET-4, adaptive softening, direct summation); this box cannot say which.
+- **Conservation.** Total momentum: GADGET-4 1.0e-9 of sum m|p| at the first step, AREPO 1.7e-6; 6.8e-7 against 1.7e-5 at
+  z = 31 and 8.0e-7 against 7.0e-6 at z = 15; from z = 7 on both drift alike (to 5e-5 to 1.1e-4, cosine of the directions
+  0.74 to 1.00). The runs computed no potentials, so no Layzer-Irvine residual. Both codes write the gas kinetic energy in
+  `energy.txt` without the factor 1/a^2 (upstream). AREPO's `energy.txt` has the accumulated energy of the floor
+  (`EgyInjection`, last column); the port accumulates it but GADGET-4's `energy.txt` does not write it.
+- **Cost (not a code comparison).** GADGET-4 ran on host `brutus`, AREPO on `taurus` (a first launch of GADGET-4 together
+  with AREPO stopped after 2.7 s with an illegal instruction, probably the `-march=native` build on another processor; it was
+  started separately). AREPO's log holds 85 million OpenMPI messages `Read -1, expected N, errno = 1` (failed single-copy
+  transfers between ranks, all phases of the run), and one snapshot write of AREPO stalled for 277 s. The results are not
+  affected (the first step reproduces the 6-rank run), but the times are not comparable: 11,674 s against 11,942 s, gravity
+  walk 1.02 times AREPO's at 1.30 times the interactions, tree construction 1.32, mesh and hydrodynamics as in the zoom.
+- **Summary.** Every systematic difference between the codes found in this box goes back to AREPO's larger tree-force error
+  at the common `ErrTolForceAcc` = 0.0025, as in the zoom: larger early forces at large scales (AREPO's larger large-scale
+  amplitude), weaker forces at 4 to 16 h/Mpc (GADGET-4's larger small-scale amplitude and emptier voids), and through the
+  latter the extra heating of cold gas in GADGET-4. Unexplained: a gas-specific velocity excess at 16-32 k_f at z = 31 to 15
+  (1e-4) and 30 to 55 per cent of the small-scale excess in some shells. Not tested: a run of both codes at
+  `ErrTolForceAcc` = 0.0005, which would remove the force differences (both codes at 0.0025 are 1.3e-3 to 1.9e-3 too weak at
+  4 to 16 h/Mpc at z = 15).
