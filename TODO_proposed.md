@@ -983,3 +983,5 @@ Progress on 2026-11-22:
   minimum in small halos, as AREPO's own scatter in the 32^3 box). Time stepping is identical in this setup (deviations 27
   and 28 cannot act without `HIERARCHICAL_GRAVITY`); the zoom's time-bin differences are absent. Costs are not comparable
   (different hosts; 85 million failed OpenMPI single-copy transfers in AREPO's run). Design section 30.7.
+- 2026-12-15: user decision 42: the box comparison is closed with the results of design section 30.7; the running-time
+  difference is no concern, and the proposed check with `ErrTolForceAcc` 0.0005 in both codes is not made.

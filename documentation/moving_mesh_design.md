@@ -1015,6 +1015,8 @@ Decided by the user on 2026-12-05 (section 30):
     the user does not consider AREPO's rule a reasonable choice, nor the likely main cause of the differences of the zoom
     run (2026-12-13). Instead, the comparison of the cosmological box is repeated with 2 x 128^3 particles in a 12.5 Mpc/h box
     (section 30.7).
+42. The comparison of the 2 x 128^3 box with AREPO is closed with the results of section 30.7 (2026-12-15): the difference
+    of the running times is no concern, and no run of both codes with `ErrTolForceAcc` = 0.0005 is made.
 
 Still a proposal:
 
@@ -2754,4 +2756,4 @@ the codes are deterministic. Results:
   latter the extra heating of cold gas in GADGET-4. Unexplained: a gas-specific velocity excess at 16-32 k_f at z = 31 to 15
   (1e-4) and 30 to 55 per cent of the small-scale excess in some shells. Not tested: a run of both codes at
   `ErrTolForceAcc` = 0.0005, which would remove the force differences (both codes at 0.0025 are 1.3e-3 to 1.9e-3 too weak at
-  4 to 16 h/Mpc at z = 15).
+  4 to 16 h/Mpc at z = 15). The user decided not to make it (decision 42).
