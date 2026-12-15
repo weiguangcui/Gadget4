@@ -268,11 +268,11 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - Compare wall-clock time and memory per cell with AREPO on the same problem.
   - Measure strong scaling.
   - Do one multi-node run, which exercises the listener ranks.
-- [ ] **Later (deferred by the user on 2026-12-03).** Port AREPO's repair of the connectivity at domain decompositions
+- [ ] **M13 (user decision 43 of 2026-12-15; deferred on 2026-12-03).** Port AREPO's repair of the connectivity at domain decompositions
   (`domain/domain_DC_update.c`, decision 4): it would replace the rebuild of the connectivity from scratch after each domain
   decomposition, which M12 measured at about AREPO's cost (up to about 7 per cent of a cosmological run more); it changes the
   order of point insertion, hence results at round-off level. See design document sections 6.3, 29.4 and 29.9.
-- [ ] **Later (user decision of 2026-12-03).** `ISOTHERM_EQS` with cells (AREPO's isothermal branches of the solver) and
+- [ ] **Not in this branch (user decision 43 of 2026-12-15; future work).** `ISOTHERM_EQS` with cells (AREPO's isothermal branches of the solver) and
   stretched boxes (`LONG_X_BITS` etc., AREPO's `LONG_X/Y/Z`); both are refused with `VORONOI` until then.
 
 AREPO examples that do not exercise the mesh: `cosmo_box_gravity_only_3d`, `cosmo_zoom_gravity_only_3d`
@@ -985,3 +985,5 @@ Progress on 2026-11-22:
   (different hosts; 85 million failed OpenMPI single-copy transfers in AREPO's run). Design section 30.7.
 - 2026-12-15: user decision 42: the box comparison is closed with the results of design section 30.7; the running-time
   difference is no concern, and the proposed check with `ErrTolForceAcc` 0.0005 in both codes is not made.
+- 2026-12-15: user decision 43: the connectivity repair (`domain_DC_update.c`) is ported now as M13; `ISOTHERM_EQS` with
+  cells and stretched boxes are future work outside the `moving-mesh` branch.

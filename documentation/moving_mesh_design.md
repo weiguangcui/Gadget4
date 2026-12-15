@@ -1017,6 +1017,9 @@ Decided by the user on 2026-12-05 (section 30):
     (section 30.7).
 42. The comparison of the 2 x 128^3 box with AREPO is closed with the results of section 30.7 (2026-12-15): the difference
     of the running times is no concern, and no run of both codes with `ErrTolForceAcc` = 0.0005 is made.
+43. The repair of the connectivity at domain decompositions (AREPO's `domain_DC_update.c`, decisions 4 and 35) is ported
+    now, as milestone M13 (2026-12-15). `ISOTHERM_EQS` with cells and stretched boxes (decision 38) are left to future work
+    outside the `moving-mesh` branch; both stay refused with `VORONOI`.
 
 Still a proposal:
 
