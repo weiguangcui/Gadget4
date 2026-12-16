@@ -798,6 +798,29 @@ an unstructured grid.
 
 -------
 
+**VORONOI_REPAIR_CONNECTIVITY**
+
+The list of the neighbours of each cell (AREPO's connectivity list),
+from which the next mesh is seeded, is repaired at every domain
+decomposition of the simulation particles, as AREPO's
+`domain_DC_update.c` does: the neighbour references are translated to
+the new storage order of the cells, entries of cells that have gone
+(cells turned into stars, cells dissolved by the derefinement) are
+dropped, and each list keeps its order. Without this option the list is
+dropped before each domain decomposition and the first mesh after it is
+built without it. The tessellation is the same either way; the option
+changes the order in which points are inserted, hence results at the
+level of round-off, and the cost of the first mesh after a
+decomposition. At outputs with `FOF` and for the group finding on the
+light-cone (`LIGHTCONE_PARTICLES_GROUPS`), the list is dropped as
+without the option. The list then also persists through the particle
+exchange of the domain decomposition, which raises its memory peak by
+the size of the list (about 32 bytes per neighbour). The option
+requires `VORONOI` and is not available with `ONEDIMS` (the 1D mesh has
+no list).
+
+-------
+
 **RIEMANN_HLLC**
 
 Uses the approximate HLLC Riemann solver for the fluxes across cell
@@ -1940,6 +1963,32 @@ log-file memory.txt. Using this, one can check for binary invariance
 of the code when the code is interrupted and resumed from restart
 files.
 
+
+-------
+
+**DEBUG_VORONOI_CONNECTIVITY** = 1
+
+Checks of the list of neighbours of the cells and of its repair at
+domain decompositions; requires `VORONOI_REPAIR_CONNECTIVITY`. With the
+value 1, the structure of the list is checked at every mesh
+construction and before and after each repair (chains, free list,
+indices, owner IDs), and a hash over the pairs (cell, neighbour) before
+the repair must equal the hash after it; the code stops at any
+mismatch. The initial size of the list is made small, and on tasks
+where a non-movable block of the neighbour tree lies behind the list
+it is moved to a new block at every update, so that the less frequent
+memory paths run often (this changes the memory layout, which changes
+results only if the ghost search reaches its export limit, a fraction
+of the free memory). With the
+value 2, the first mesh after each repair is also compared with a mesh
+built from scratch at the same time: the code stops if a face larger
+than 1e-10 of the surface area of its cell is present in only one of
+the two meshes, and the largest differences of face areas, volumes and
+centres are reported in the log. The reference mesh does not change
+the results (the cells, the mesh structure and the state of the random
+numbers, which the point location uses for ties, are restored). The
+value 2 roughly doubles the cost of these meshes and cannot be combined
+with `LIGHTCONE`.
 
 -------
 

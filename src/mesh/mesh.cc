@@ -91,7 +91,14 @@ void voronoi::mesh_prepare(void)
   Mesh.Indi.AllocFacNdt = 8.0 * Tp->NumGas + MIN_ALLOC_NUMBER;
   Mesh.Indi.AllocFacNvf = 8.0 * Tp->NumGas + MIN_ALLOC_NUMBER;
 
+#if defined(DEBUG_VORONOI_CONNECTIVITY)
+  /* (M13, debug only) small, so that the list of connections must grow often, also in the repair and by a move to the top of the
+   * memory stack (voronoi_grow_connectivity()); this changes the memory layout, which can change results only through the
+   * export limit of the ghost search (a fraction of the free memory, voronoi_ghost_search.cc) */
+  Mesh.Indi.AllocFacNvc = 2.0 * Tp->NumGas + MIN_ALLOC_NUMBER;
+#else
   Mesh.Indi.AllocFacNvc = 16.0 * Tp->NumGas + MIN_ALLOC_NUMBER;
+#endif
   Nvc                   = 0;
 
   Mesh.Indi.AllocFacNinlist     = 1.2 * Tp->NumGas + MIN_ALLOC_NUMBER;
@@ -447,7 +454,8 @@ void voronoi::remove_cells_converted_into_stars(void)
 
       if(Tp->P[i].getType() != 0)
         {
-          if(DC) /* the connectivity does not exist after a domain decomposition, and never in 1D */
+          if(DC) /* the connectivity does not exist in 1D, nor after a domain decomposition unless VORONOI_REPAIR_CONNECTIVITY
+                  * has repaired it there */
             voronoi_remove_connection(i);
 
           tb->timebin_remove_particle(idx, Tp->P[i].getTimeBinHydro());

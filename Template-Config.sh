@@ -91,6 +91,7 @@ SELFGRAVITY                                   # switch to enable self-gravity of
 
 #VORONOI                                      # master switch: gas is evolved with a finite-volume solver on a moving Voronoi mesh, no SPH code is compiled
 #VORONOI_STATIC_MESH                          # the mesh is built once and does not move
+#VORONOI_REPAIR_CONNECTIVITY                  # the list of neighbours of the cells is repaired at domain decompositions (as in AREPO) instead of being dropped (not in 1D)
 #RIEMANN_HLLC                                 # use the approximate HLLC Riemann solver instead of the exact one
 #REGULARIZE_MESH_CM_DRIFT                     # mesh regularization: move mesh-generating points towards the centre of mass of their cells
 #REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED      # limit the speed of the mesh regularization by the local sound speed
@@ -250,6 +251,7 @@ INITIAL_CONDITIONS_CONTAIN_ENTROPY
 #FORCETEST_TESTFORCELAW=1                     # special option for measuring the effective force law, can be set to 1 or 2 for TreePM+HighRes
 #VTUNE_INSTRUMENT                             # outputs auxiliary info to simplify Vtune performance analysis
 #DEBUG_MD5                                    # make MD5 check sum routines available for debugging and code development
+#DEBUG_VORONOI_CONNECTIVITY=1                 # checks of the repaired list of neighbours of the cells (needs VORONOI_REPAIR_CONNECTIVITY); 2: also compares meshes with meshes built from scratch
 #SQUASH_TEST                                  # special check-option for code development
 #DOMAIN_SPECIAL_CHECK                         # special check-option for code development
 #RECREATE_UNIQUE_IDS                          # before carrying out the ID uniqueness test, this sets new IDs (e.g. to fix broken ICs)

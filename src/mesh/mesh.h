@@ -272,6 +272,43 @@ class voronoi : public sph
   connection *DC            = NULL; /* Connections */
   int FirstUnusedConnection = 0;
 
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+  /* repair of the list at a domain decomposition (AREPO: domain/domain_DC_update.c; mesh/voronoi/voronoi_dc_update.cc).
+   * Not stored in restart files. AREPO's trans_data holds ID, new_task, new_index and wrapped. */
+  struct trans_data
+  {
+    int first, last;          /*!< the cell's chain in DC before the decomposition (copied from SphP at the mark) */
+    int new_task, new_index;  /*!< where the cell is after the decomposition; -1 if it has gone (star, dissolved cell) */
+  };
+  int N_trans               = 0;    /* number of cells at the mark (AREPO: N_trans) */
+  trans_data *trans_table   = NULL; /* one entry per cell before the decomposition (AREPO: trans_table) */
+  int DCMarked              = 0;    /* set between the mark and the repair; create_mesh() must not run then */
+  connection *DCAbandoned   = NULL; /* old block of DC after a move to the top of the memory stack, freed at treefree() */
+  int CountDCMoves          = 0;    /* moves of DC since the last repair (reported by it) */
+  long long CountDCDropped  = 0;    /* entries dropped by the last repair (global; checked by DEBUG_VORONOI_CONNECTIVITY) */
+#if defined(DEBUG_VORONOI_CONNECTIVITY)
+  unsigned long long DCCheckHashPre = 0; /* completeness hash of the list before the repair (global) */
+  long long DCCheckCountPre         = 0; /* entries expected to be kept */
+  long long DCCheckDropPre          = 0; /* entries expected to be dropped */
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY >= 2)
+  /* face of an active local cell, recorded for the comparison of a mesh with the mesh built from scratch */
+  struct dc_check_face
+  {
+    MyIDType owner, nbr; /*!< ID of the cell and of the neighbour */
+    int image;           /*!< periodic image of the neighbour (image flags of its Delaunay point) */
+    int index;           /*!< local index of the cell */
+    double area, cx, cy, cz;
+  };
+  int DCCheckPending           = 0;    /* set by treeallocate() if the list exists: the next mesh is compared */
+  int MeshFromScratch          = 0;    /* the mesh being built is the reference mesh, built without the list */
+  int DCCheckCompare           = 0;    /* the reference exists: the mesh being built is compared with it */
+  int DCCheckNfaces            = 0;
+  dc_check_face *DCCheckFaces  = NULL; /* faces of the reference mesh */
+  double *DCCheckCell          = NULL; /* volume, surface area and centre of each local cell in the reference mesh */
+#endif
+#endif
+#endif
+
   struct list_export_data *ListExports = NULL;
   struct list_P_data *List_P           = NULL;
   int NumGasInMesh                     = 0;
@@ -483,6 +520,28 @@ class voronoi : public sph
   void voronoi_free_connectivity(void);
   void peano_hilbert_order_DP(void);
 
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+  /* domain/domain_DC_update.c and domain/domain.c (GADGET-4: mesh/voronoi/voronoi_dc_update.cc); called from
+   * domain<simparticles>::domain_decomposition() through domain::VoronoiMesh */
+  void domain_prepare_voronoi_dynamic_update(void);
+  void domain_voronoi_dynamic_flag_particles(void);
+  void domain_mark_in_trans_table(int i);
+  void domain_voronoi_dynamic_update_execute(void);
+  void domain_exchange_and_update_DC(void);
+  /* new in GADGET-4 (mesh/voronoi/voronoi_dc_update.cc) */
+  void voronoi_grow_connectivity(int old_maxnvc, int new_maxnvc, int may_move);
+  void voronoi_free_abandoned_connectivity(void);
+#if defined(DEBUG_VORONOI_CONNECTIVITY)
+  /* new in GADGET-4 (mesh/voronoi/voronoi_check_connectivity.cc) */
+  void voronoi_check_connectivity_structure(const char *where);
+  void voronoi_check_connectivity_hash(int mode);
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY >= 2)
+  void voronoi_check_connectivity_reference(void);
+  void voronoi_check_connectivity_record(int mode);
+#endif
+#endif
+#endif
+
   /* mesh/voronoi/voronoi_exchange.c */
   void mesh_setup_exchange(void);
   void exchange_primitive_variables(void);
@@ -630,7 +689,32 @@ class voronoi : public sph
     std::swap(All.TreeAllocFactor, All.NgbTreeAllocFactor);
     ngbtree::treeallocate(max_partindex, Pptr, Dptr);
     std::swap(All.TreeAllocFactor, All.NgbTreeAllocFactor);
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+    /* (M13) the domain decompositions of the simulation particles repair the list of connections of the cells
+     * (domain::domain_decomposition(), mesh/voronoi/voronoi_dc_update.cc) */
+    Dptr->VoronoiMesh = this;
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY >= 2)
+    if(DC)
+      DCCheckPending = 1; /* the next mesh is compared with a mesh built without the list */
+#endif
+#endif
   }
+
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+  /*! \brief Frees the neighbour tree of the cells (M13).
+   *
+   *  New in GADGET-4. With the repair of the list of connections, the list is kept through the domain decomposition and lies
+   *  in front of the tree's non-movable blocks until the next call of this function; if it had to grow while they lay behind it,
+   *  it was moved to the top of the memory stack (voronoi_grow_connectivity()), and its old block is freed here. The rebuild
+   *  of the tree inside treebuild() calls the base class's treefree() directly, which is correct: it allocates the tree again
+   *  at once.
+   */
+  void treefree(void)
+  {
+    ngbtree::treefree();
+    voronoi_free_abandoned_connectivity();
+  }
+#endif
 
   /*! \brief Builds the neighbour tree of the cells with its own allocation factor (see treeallocate()); a construction
    *  that is repeated with a new size allocates the tree again within this call. */

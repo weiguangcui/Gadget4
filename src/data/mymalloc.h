@@ -105,6 +105,12 @@ class memory : public setcomm
 
   void dump_memory_table(void);
 
+#ifdef VORONOI_REPAIR_CONNECTIVITY
+  /* used by the repair of the moving mesh's list of connections (mesh/voronoi/voronoi_dc_update.cc) */
+  void mychange_basepointer_movable(void *p, void *newbaseptr, const char *newvarname);
+  int myblock_has_fixed_successor(void *p);
+#endif
+
  private:
   size_t AllocatedBytesGeneric;
 

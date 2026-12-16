@@ -318,8 +318,9 @@
 
 /* the random shift of the box (needed by PLACEHIGHRESREGION; user decision of 2026-12-03) works with cells: the mesh code takes
  * positions without the shift (intpos_to_pos()), and the connectivity list is dropped at each domain decomposition, where the
- * shift changes. Not with the 1D mesh, which orders the cells by their integer coordinates, and not with open gravity in the
- * periodic box, whose distances are those inside the unshifted box. */
+ * shift changes (with VORONOI_REPAIR_CONNECTIVITY it is repaired there; the periodic images of the neighbours are determined
+ * from the present positions when the list is used, not taken from the list). Not with the 1D mesh, which orders the cells by
+ * their integer coordinates, and not with open gravity in the periodic box, whose distances are those inside the unshifted box. */
 #if defined(RANDOMIZE_DOMAINCENTER) && defined(ONEDIMS)
 #error "VORONOI: RANDOMIZE_DOMAINCENTER is not available in 1D (ONEDIMS)"
 #endif
@@ -373,6 +374,25 @@
 /* the 1D mesh holds all cells at every synchronization point (as in AREPO, whose 1D examples all use this option) */
 #if defined(ONEDIMS) && !defined(FORCE_EQUAL_TIMESTEPS)
 #error "VORONOI with ONEDIMS requires FORCE_EQUAL_TIMESTEPS"
+#endif
+
+/* the repair of the list of connections at domain decompositions (M13; AREPO: domain/domain_DC_update.c): the 1D mesh has no
+ * list. DEBUG_VORONOI_CONNECTIVITY checks the repair; with value 2 it builds a second mesh at the same synchronization point,
+ * whose particle drifts would record light-cone crossings twice. */
+#if defined(VORONOI_REPAIR_CONNECTIVITY) && defined(ONEDIMS)
+#error "VORONOI_REPAIR_CONNECTIVITY is not available in 1D (ONEDIMS), where the mesh has no list of connections"
+#endif
+
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && !defined(VORONOI_REPAIR_CONNECTIVITY)
+#error "DEBUG_VORONOI_CONNECTIVITY requires VORONOI_REPAIR_CONNECTIVITY"
+#endif
+
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY != 1) && (DEBUG_VORONOI_CONNECTIVITY != 2)
+#error "DEBUG_VORONOI_CONNECTIVITY must be set to 1 or 2"
+#endif
+
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY >= 2) && defined(LIGHTCONE)
+#error "DEBUG_VORONOI_CONNECTIVITY=2 cannot be combined with LIGHTCONE (use the value 1)"
 #endif
 
 /* the 1D mesh requires that all particles in the gas part of the particle array are cells */
@@ -475,7 +495,8 @@
     defined(OUTPUT_VERTEX_VELOCITY) || defined(OUTPUT_SURFACE_AREA) || defined(OUTPUT_MESH_FACE_ANGLE) || defined(OUTPUT_CSND) || \
     defined(PASSIVE_SCALARS) || defined(GRAVITY_NOT_PERIODIC) || defined(ONEDIMS_SPHERICAL) || defined(OPTIMIZE_MEMORY_USAGE) || \
     defined(REFINEMENT_HIGH_RES_GAS) || defined(MHD) || defined(MHD_POWELL) || defined(MHD_POWELL_LIMIT_TIMESTEP) ||              \
-    defined(MHD_SEEDFIELD) || defined(RIEMANN_HLLD) || defined(OUTPUT_BFIELD_GRADIENT)
+    defined(MHD_SEEDFIELD) || defined(RIEMANN_HLLD) || defined(OUTPUT_BFIELD_GRADIENT) ||                                         \
+    defined(VORONOI_REPAIR_CONNECTIVITY) || defined(DEBUG_VORONOI_CONNECTIVITY)
 #error "The moving-mesh options require VORONOI"
 #endif
 

@@ -54,8 +54,12 @@
  * - The arrays Mesh_Send_count, Mesh_Send_offset, Mesh_Recv_count, Mesh_Recv_offset and Ngb_Marker are
  *   allocated in create_mesh() and freed in free_mesh(); AREPO keeps them for the whole run.
  * - The connectivity list (voronoi_dynamic_update.c) is set up by create_mesh() if it does not exist, which is
- *   the case at start-up, after a restart and after a domain decomposition (documentation/moving_mesh_design.md,
- *   section 6.3). In 1D, where no routine reads the list, it is not built.
+ *   the case at start-up and, without VORONOI_REPAIR_CONNECTIVITY, after every domain decomposition
+ *   (documentation/moving_mesh_design.md, section 6.3); with the option, the domain decomposition repairs it (M13), and it is
+ *   set up anew only after a FoF/SUBFIND output and after the group finding on the light-cone. The list is stored in restart
+ *   files. In 1D, where no routine reads the list, it is not built.
+ * - With DEBUG_VORONOI_CONNECTIVITY, create_mesh() checks the list (mesh/voronoi/voronoi_check_connectivity.cc); with the
+ *   value 2 it also builds the mesh once without the list and compares the two meshes.
  * - Positions of mesh-generating points are converted from GADGET-4's integer coordinates.
  * - Left out: the branches of AREPO's CREATE_FULL_MESH, DOUBLE_STENCIL and VERBOSE options and of the reflective
  *   boundaries (those of OPTIMIZE_MEMORY_USAGE are ported, M11).
@@ -117,6 +121,27 @@ void voronoi::create_mesh(void)
   /* GADGET-4: things AREPO does once in begrun() and init() */
   if(MeshPrepared == 0)
     mesh_prepare();
+
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+  if(DCMarked)
+    Terminate("create_mesh() called between the mark and the repair of the list of connections");
+#endif
+
+#if defined(DEBUG_VORONOI_CONNECTIVITY)
+  if(DC)
+    voronoi_check_connectivity_structure("create_mesh"); /* (returns at once for the reference mesh of the value 2) */
+
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY >= 2)
+  /* the first mesh after the neighbour tree has been allocated anew while the list exists (after a domain decomposition, which
+   * repaired the list) is compared with a mesh built from scratch at the same synchronization point; the reference mesh is
+   * built and freed here, by a recursive call of this function */
+  if(DCCheckPending && !MeshFromScratch && !MeshExists)
+    {
+      DCCheckPending = 0;
+      voronoi_check_connectivity_reference();
+    }
+#endif
+#endif
 
   if(MeshExists)
     Terminate("create_mesh() called, but the mesh of the previous synchronization point was not freed");
@@ -203,7 +228,11 @@ void voronoi::create_mesh(void)
         {
           MPI_Allreduce(&Nvc, &Largest_Nvc, 1, MPI_INT, MPI_MAX, D->Communicator);
 
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY >= 2)
+          if(Largest_Nvc > 0 && !MeshFromScratch) /* (the reference mesh is built without the list) */
+#else
           if(Largest_Nvc > 0)
+#endif
             n = voronoi_get_connected_particles(&Mesh);
           else
             n = voronoi_get_local_particles();
@@ -322,9 +351,17 @@ void voronoi::create_mesh(void)
 
   TIMER_STOP(CPU_MESH_GEOMETRY);
 
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY >= 2)
+  /* faces, volumes and centres of the reference mesh are recorded, those of the next mesh compared with them */
+  if(MeshFromScratch)
+    voronoi_check_connectivity_record(0);
+  else if(DCCheckCompare)
+    voronoi_check_connectivity_record(1);
+#endif
+
 #ifndef ONEDIMS
   /* GADGET-4: none of the 1D routines reads the connectivity list, so that it is not built in 1D */
-  voronoi_update_connectivity(&Mesh);
+  voronoi_update_connectivity(&Mesh); /* (with DEBUG_VORONOI_CONNECTIVITY=2, it returns at once for the reference mesh) */
 #endif
 
   Mem.myfree_movable(Mesh.DTF);

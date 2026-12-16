@@ -171,7 +171,7 @@ commit.
 | `time_integration/do_gravity_hydro.c`        | hooks in `time_integration/kicks.cc`      | M6        |
 | `mesh/refinement.c`, `criterion_*.c`         | `mesh/refinement.cc`, `criterion_*.cc`    | M7        |
 | `mesh/voronoi/voronoi_refinement.c`, `voronoi_derefinement.c` | same names, `.cc`        | M7        |
-| `domain/domain_DC_update.c`                  | not ported (section 6.3); deferred (29.9) | later     |
+| `domain/domain_DC_update.c`                  | `mesh/voronoi/voronoi_dc_update.cc`, option `VORONOI_REPAIR_CONNECTIVITY` (sections 6.3, 31) | M13 |
 | `mesh/voronoi/voronoi_1d_spherical.c`        | not ported (D2: later)                    | M11       |
 | `hydro/scalars.c`                            | `hydro/scalars.cc` (advected fields, section 13.1) | M9 |
 | (none; GADGET-4's `cooling_sfr` is used)     | cell hooks in `mesh/mesh.cc`, `main/run.cc`, `data/simparticles.h` | M9 |
@@ -418,6 +418,12 @@ As implemented in M4 (`mesh/voronoi/voronoi_dynamic_update.cc`):
   identical.
 - AREPO sorts the Delaunay points along a Peano-Hilbert curve after it has collected them from the list
   (`peano_hilbert_order_DP()`); this is ported with GADGET-4's keys.
+
+As implemented in M13 (option `VORONOI_REPAIR_CONNECTIVITY`, decisions 43 and 44, section 31): every STANDARD domain
+decomposition of the simulation particles repairs the list as AREPO's `domain_DC_update.c` does, instead of dropping it
+(`mesh/voronoi/voronoi_dc_update.cc`, hooks in `domain/domain.cc`). Without the option everything above holds unchanged. The
+list is still dropped at FoF/SUBFIND outputs and for the group finding on the light-cone, after the neighbour tree has been
+freed, and is built anew there by the next `create_mesh()`.
 
 
 7. Cell state
@@ -883,7 +889,7 @@ footprint. Measured in M12 (section 29.6): 2.1 kB per cell in 2D, 3.1 to 4.2 kB 
 
 | # | Deviation | Reason | Effect on results |
 |---|-----------|--------|-------------------|
-| 1 | Connectivity dropped at each domain decomposition (section 6.3) | no hook in GADGET-4's domain exchange | none (cost only) |
+| 1 | Without `VORONOI_REPAIR_CONNECTIVITY` (the default), the connectivity is dropped at each domain decomposition (section 6.3). With the option (M13, section 31) it is repaired as by AREPO's `domain_DC_update.c`, with these differences: (a) old and new places of a cell are matched by the old index and task that the cell carries through GADGET-4's particle exchange in `SphP.first_connection`/`last_connection`, not by sorting IDs; `domain_mark_in_trans_table()` keeps AREPO's name but has another signature and leaves `DC` untouched; (b) the chains are relinked in arrival order, which keeps the order of each chain (AREPO: `qsort` by owner ID, not stable); (c) entries of cells that have gone are neither transcribed nor transported, nor entries that belong to no chain; (d) the last entry of a chain gets `next = -1`; (e) with `Nvc == MaxNvc` no entry is changed (AREPO sets `task = -1` of its last valid entry); (f) no image flags or wrap bits are transported or corrected (item 14); (g) if the list must grow while a non-movable block of the neighbour tree lies behind it, it is moved to a new block at the top of the memory stack (two helpers in `data/mymalloc.cc`); (h) the list is dropped at FoF/SUBFIND outputs and for the group finding on the light-cone (user decision 44; AREPO keeps it, item 23) | GADGET-4's domain exchange and memory manager; option and drops: user decisions 43 and 44 | without the option none (cost only); with it, the insertion order of the first mesh after a decomposition, hence results at round-off |
 | 2 | (withdrawn in M4) Periodic images derived from nearest-image arithmetic instead of shifted search centres | AREPO's default ghost search already takes the nearest image; its code is kept (section 6.2) | none |
 | 3 | Gravity, domain decomposition, time-bin assignment are GADGET-4's | scope | round-off to truncation-level differences where gravity is on |
 | 4 | (withdrawn in M5) Tree-based timestep walk is GADGET-4's implementation | AREPO's walk is ported instead, because the two differ (section 9) | none; see item 13 |
@@ -905,7 +911,7 @@ footprint. Measured in M12 (section 29.6): 2.1 kB per cell in 2D, 3.1 to 4.2 kB 
 | 20 | With `STARFORMATION`, the metallicity of GADGET-4's model is an advected scalar of the cells (M9) | public AREPO has no metals; without advection, metals would not move with the gas | none for AREPO's tests |
 | 21 | `PassiveScalars` is read from the initial conditions if present and set to zero otherwise; AREPO requires the field (M9) | GADGET-4's I/O convention for optional fields | none if the field is given |
 | 22 | Open gravity (`GRAVITY_NOT_PERIODIC`): every particle wraps at the faces of the box, also collisionless ones; AREPO lets collisionless particles leave the box (it wraps only gas cells) and enlarges its tree. Not available with `PMGRID`, FMM, comoving integration or a cosmological constant in physical coordinates (GADGET-4 stops for the last in every periodic run; AREPO adds the term with open gravity) (M9) | GADGET-4's integer positions cover exactly the box | particles that reach a face of the box jump to the opposite face, also gravitationally; none in the gate test. AREPO's `galaxy_merger_star_formation_3d` has about 10 per cent of its mass (mostly dark matter halo) outside the box by its end (t = 3), which then differs |
-| 23 | Group finding at an output: no extra domain decomposition before FoF (AREPO's `fof_fof()` makes one); the mesh, the neighbour tree and the connectivity list are freed before FoF and SUBFIND and the mesh is built again after them, without the connectivity list (AREPO keeps the list through its domain decomposition) (M10, section 26.1) | GADGET-4's group finders move the particles between tasks and give them back in their order themselves; the connectivity is dropped at every domain decomposition anyway (item 1) | runs with and without FoF differ by amplified round-off, as AREPO's do (section 26.7) |
+| 23 | Group finding at an output: no extra domain decomposition before FoF (AREPO's `fof_fof()` makes one); the mesh, the neighbour tree and the connectivity list are freed before FoF and SUBFIND and the mesh is built again after them, without the connectivity list (AREPO keeps the list through its domain decomposition) (M10, section 26.1) | GADGET-4's group finders move the particles between tasks and give them back in their order themselves; the connectivity is dropped at every domain decomposition anyway (item 1); with `VORONOI_REPAIR_CONNECTIVITY` it is dropped here as well, after the neighbour tree has been freed (user decision 44) | runs with and without FoF differ by amplified round-off, as AREPO's do (section 26.7) |
 | 24 | `REFINEMENT_HIGH_RES_GAS`: AREPO's uses of the high-resolution gas mass in its own SUBFIND density estimate (low-resolution gas skipped) and in its star formation (stars of low-resolution gas get the softening type of particle type 3) are not ported (M11, section 27.3) | GADGET-4's SUBFIND and star formation are used (decision 9) | none for adiabatic runs; in zoom runs with GADGET-4's SUBFIND, low-resolution gas enters the density estimate |
 | 25 | MHD (M11b, section 28): `RIEMANN_HLLD` without `MHD` is refused with an explicit message (AREPO's build fails there, because its HLLD solver reads the magnetic field of the states); AREPO's magnetic-field properties of subhaloes (`SubhaloBfldHalo`, `SubhaloBfldDisk`) and the sums of the Powell source terms that AREPO prints with `VERBOSE` are not ported; the offset of a new cell from its parent, along which a split extrapolates the magnetic field, is taken from GADGET-4's integer positions | a configuration AREPO cannot build; GADGET-4's SUBFIND is used (decision 9); integer positions | none for valid configurations; the offset differs from AREPO's at round-off level |
 | 26 | Domain decomposition with `VORONOI` (decision 34, section 29.10): in the decomposition of the simulation (not those of SUBFIND or of the light-cone particles) the gas is balanced by the number of cells; GADGET-4's per-time-bin counts of active gas are not balanced, and without `SELFGRAVITY` neither are its per-time-bin gravity counts (which then only count active cells). AREPO balances one weighted sum of gravity work, particle number and per-time-bin hydro work | user decision: gas follows the dark matter, and the cells are the hydrodynamical load | results change at round-off level (other domains); hydrodynamics without gravity 9 to 14 per cent faster, the cosmological box unchanged within 1.5 per cent. With `HIERARCHICAL_GRAVITY`, the work of cells whose hydrodynamical time bin is below their gravity bin is in no per-bin cost |
@@ -925,6 +931,8 @@ Confirmed by the user on 2026-11-10:
    port does not, section 16, item 28. The user decided on 2026-12-13 not to port AREPO's rule: decision 41.)
 4. Drop the connectivity at each domain decomposition instead of porting `domain_DC_update.c`
    (section 6.3). Revisited in M12 (section 29.4); the port is deferred by the user's decision of 2026-12-03 (kept for later).
+   Ported in M13 as the option `VORONOI_REPAIR_CONNECTIVITY` (decisions 43 and 44, section 31); without it the list is still
+   dropped.
 5. Make `TREE_BASED_TIMESTEPS` an option under `VORONOI`, as in AREPO (section 9).
 6. Decisions D1 to D8 of `TODO_proposed.md`: the defaults in brackets.
 7. `VORONOI` and SPH exclude each other (section 3.1).
@@ -1020,6 +1028,14 @@ Decided by the user on 2026-12-05 (section 30):
 43. The repair of the connectivity at domain decompositions (AREPO's `domain_DC_update.c`, decisions 4 and 35) is ported
     now, as milestone M13 (2026-12-15). `ISOTHERM_EQS` with cells and stretched boxes (decision 38) are left to future work
     outside the `moving-mesh` branch; both stay refused with `VORONOI`.
+44. M13 (2026-12-15): the repair is a compile-time option, `VORONOI_REPAIR_CONNECTIVITY` (without it the list is dropped at
+    every domain decomposition, as before, bitwise unchanged); its memory goes through GADGET-4's Mem with named blocks, and
+    two helpers in `data/mymalloc.{h,cc}` (re-register the base pointer of a movable block; does a non-movable block follow a
+    block) let the list move when it must grow in front of the neighbour tree. At FoF/SUBFIND outputs and for the group finding
+    on the light-cone the list is dropped, as GADGET-4 frees its other structures of the cells there (AREPO keeps it). The debug
+    option `DEBUG_VORONOI_CONNECTIVITY` (1: checks of the list; 2: also comparison with meshes built from scratch) is part of
+    the code. Granted time: `mergertree_box_3d` on 8 ranks, a second timing pair of the cosmological box, the debug check of the
+    zoom with the high-resolution PM grid up to 45 minutes.
 
 Still a proposal:
 
@@ -2760,3 +2776,111 @@ the codes are deterministic. Results:
   (1e-4) and 30 to 55 per cent of the small-scale excess in some shells. Not tested: a run of both codes at
   `ErrTolForceAcc` = 0.0005, which would remove the force differences (both codes at 0.0025 are 1.3e-3 to 1.9e-3 too weak at
   4 to 16 h/Mpc at z = 15). The user decided not to make it (decision 42).
+
+31. M13: repair of the connectivity at domain decompositions
+=============================================================
+
+Decisions 43 and 44 (2026-12-15). Design notes, the critic's review and all runs are outside the repository in
+`~/mm-reference/m13/` (`design/`, `pre/` with the baseline, `runs/` with `results.jsonl`, `stage3.out`, `timing/`).
+
+31.1 What was ported
+--------------------
+
+- `mesh/voronoi/voronoi_dc_update.cc` (AREPO: `domain/domain_DC_update.c` and the three calling functions of `domain/domain.c`,
+  GPLv3 header, AREPO's function names), compiled with `VORONOI_REPAIR_CONNECTIVITY`. `domain_voronoi_dynamic_flag_particles()`
+  is called at the start of `domain<simparticles>::domain_rearrange_particle_sequence()`, before stars and dissolved cells
+  leave the gas block and before the exchange; `domain_voronoi_dynamic_update_execute()` after the local Peano-Hilbert
+  reordering, AREPO's places. The domain object of the simulation particles knows the mesh through `domain::VoronoiMesh`, set
+  by `voronoi::treeallocate()`; it stays NULL for SUBFIND's and the light-cone's domains, whose decompositions do not repair.
+- The cells carry their old index and task through GADGET-4's particle exchange in `SphP.first_connection` and
+  `last_connection`; their chains are kept in the translation table meanwhile. Step 1 tells each old task where its cells are
+  now, step 2 translates the neighbour references (locally in place, otherwise by a request to the neighbour's old task), step
+  4 sends each entry to the new task of its cell, step 5 relinks the chains in arrival order and rebuilds the free list. The
+  differences from AREPO are item 1 of section 16. Always-on checks stop the code on an invalid old index or task, a cell
+  reported twice, indices out of range, loops, an entry in two chains, and an entry whose owner ID does not match its cell.
+- Memory: all buffers are movable Mem blocks with their own names. After a decomposition the list lies in front of the
+  neighbour tree, whose non-movable blocks (top-level nodes on the first task of a single shared-memory island) it cannot pass;
+  if it must grow there, `voronoi_grow_connectivity()` moves it to the top of the memory stack and keeps the old block under
+  `DCAbandoned`, which the new `voronoi::treefree()` frees. For this, `data/mymalloc.{h,cc}` have two helpers behind
+  `#ifdef VORONOI_REPAIR_CONNECTIVITY`: `mychange_basepointer_movable()` and `myblock_has_fixed_successor()`.
+- `main/run.cc`, `time_integration/kicks.cc`: with the option the drops before the decompositions of the main loop, step 0
+  and the light-cone buffer enlargement are left out; the drops at FoF/SUBFIND outputs and for the light-cone groups come after
+  the tree has been freed (with `STARFORMATION`, before the extra decomposition at the output, which therefore does not repair).
+- Range checks of the neighbour index in `voronoi_get_connected_particles()` (local entries before the particle is read,
+  requests from other tasks: new). They never fire on a valid list; results are unchanged.
+- `DEBUG_VORONOI_CONNECTIVITY` (`mesh/voronoi/voronoi_check_connectivity.cc`): value 1 checks the structure of the list at
+  every mesh and around every repair and compares a hash over the pairs (cell ID, neighbour ID) before and after each repair,
+  makes the list small at the start and moves it at every update where a non-movable block lies behind it; value 2 also builds
+  the first mesh after each repair a second time from scratch and compares the faces (keyed by cell ID, neighbour ID and
+  periodic image; faces below 1e-10 of the cell's surface area are not compared; geometry differences are reported only,
+  thresholds fixed before the first run). The reference mesh saves and restores the cells, the mesh structure and the state of
+  the random number generator, which the point location uses for ties (found in the review: without it the debug build changed
+  results at round-off). The value 2 cannot be combined with `LIGHTCONE`.
+
+31.2 Gates
+----------
+
+Baseline: the code of commit `1c3e4d5` (`git archive`, `~/mm-reference/m13/src_pre`), 15 regression tests plus the
+star-formation and cooling boxes; all checkers pass (those that look up AREPO's run by the directory name were run with
+`AREPO_REFERENCE_RUN` set).
+
+- **Option off, bitwise.** All 17 baseline runs repeated with the new code without the option: bitwise identical. SPH
+  regression (`G2-gassphere`, 4 ranks): bitwise identical.
+- **Option on, checkers.** `gresho_2d`, `yee_2d`, `sedov_3d`, `sedov_refine_3d`, `scalar_advection_2d`, `scalar_refine_3d`,
+  `sedov_highres_3d`, `evrard_3d`, `polytrope_3d`, `zeldovich_3d`, `evrard_open_3d`, the star-formation and cooling boxes, the
+  current sheet on 8 ranks (`check.py` and criteria C2, C3), `cosmo_box_adiabatic_3d` (`check.py` and `compare_fields.py`
+  against AREPO with `RCUT=7`: pass), `lightcone_3d` (mesh, 4 ranks), `mergertree_box_3d` (mesh, 8 ranks), and the variants
+  with `VORONOI_STATIC_MESH` (`yee_2d`, without the regularization parameters, which the static mesh refuses with or without
+  the option) and `OPTIMIZE_MEMORY_USAGE` (`sedov_refine_3d`): all pass. The list is set up from scratch once per run, plus once
+  after each FoF output; every other decomposition repairs it.
+- **Round-off.** Against the baseline the results differ at the level of round-off amplified by the flow, within the
+  baseline's own rank-count scatter (8 against 4 ranks): largest L1 difference at the end `gresho_2d` 3.3e-12, `yee_2d`
+  6.1e-13, `sedov_3d` 2.1e-8 (scatter 3.1e-8), `zeldovich_3d` 9.5e-3 (9.9e-3), `evrard_3d` 3.2e-2 (5.9e-2); in
+  `sedov_refine_3d` the refinement differs by a few of 34,500 cells, as between rank counts.
+- **Exact checks, value 1** (structure and hash at every repair, forced moves): `yee_2d` on 1, 2, 3 and 8 ranks,
+  `gresho_2d`, `scalar_advection_2d`, `sedov_3d` on 1 and 2 ranks, `sedov_refine_3d` on 2 and 6 ranks and with a
+  decomposition at every step and fragmented domains (`ActivePartFracForNewDomainDecomp` 0, `TopNodeFactor` 20; 111 repairs,
+  57 entries of dissolved cells dropped), `scalar_refine_3d`, `sedov_highres_3d`, `evrard_3d`, `evrard_open_3d`,
+  `zeldovich_3d`, the star-formation box on 1 and 4 ranks, the cosmological box to a = 0.26 (762 repairs, FoF and SUBFIND at
+  two outputs, 13,610 entries dropped), and the zoom with the high-resolution PM grid (2.17 million cells, 8 ranks, 10 sync
+  points, 31.7 million connections per repair): every check passes; the move of the list ran at nearly every update.
+- **Mesh comparison, value 2** (on the 2D runs, `sedov_3d`, `sedov_refine_3d`, `evrard_3d`, `zeldovich_3d`): 8,103 meshes
+  built from the repaired list compared with meshes built from scratch; no face missing or extra; largest relative
+  differences of face areas 2.2e-13 and of volumes 3.4e-13 (`evrard_3d`; 1e-13 or less in the others). With the generator
+  restored, the value-2 build of `sedov_refine_3d` (8 ranks) is bitwise identical to the build with the option alone.
+- **Restarts, bitwise** (interrupted against uninterrupted, option on): `gresho_2d` (4 ranks, 5 restarts), `sedov_refine_3d`
+  (8, 6), star-formation box (4), `zeldovich_3d` (8, 5), cosmological box to a = 0.26 (8 ranks, 8 restarts, snapshots and
+  group catalogues): all bitwise identical.
+- **Determinism**: `gresho_2d` and `sedov_refine_3d` run twice with the same binary: bitwise identical.
+- **Listener ranks**: `sedov_3d` with two listener ranks (10 ranks) is bitwise identical to the 8-rank run: only the
+  domain's communicator is used.
+- A test build that fills every new Mem block with a fixed byte (0, then 255) gave bitwise identical results
+  (`sedov_refine_3d` with the option, 8 ranks, to t = 0.01): the mesh code reads no uninitialized memory there.
+
+31.3 Cost
+---------
+
+Pre-M13 binaries (commit `1c3e4d5`) against binaries with the option, same Config otherwise, interleaved, pinned to CPUs 4-11
+(8 ranks) or 4-7 (4 ranks) on the otherwise idle laptop (`~/mm-reference/m13/timepair.py`, `timing/results.jsonl`). Times are
+GADGET-4's own cumulative timers (`cpu.txt`); "mesh" is the timer `voronoi` (mesh construction including the ghost search
+`findpoints`, the cell checks and `dynamic`, which now includes the repair).
+
+| case | ranks | pairs | total before (s) | total after (s) | mesh before / after (s) | ghost search before / after (s) | repair (s) |
+|------|-------|-------|------------------|-----------------|-------------------------|---------------------------------|------------|
+| cosmological box (`cosmo_box_adiabatic_3d`, `RCUT=7`, z = 127 to 0) | 8 | 1 | 531.6 | 480.3 | 206.3 / 158.7 | 99.3 / 66.1 | 17.6 |
+| `evrard_3d` | 8 | 2 | 606.4, 601.4 | 508.8, 473.4 | 186, 184 / 129, 120 | 88, 88 / 59, 55 | 6.6 |
+| zoom with the high-resolution PM grid (2.17 million cells, first 10 sync points) | 8 | 1 | 1417.0 | 1357.8 | 471.7 / 395.6 | 188.4 / 147.3 | 28.1 |
+| `gresho_2d` | 4 | 3 | 34.2, 36.0, 38.2 | 34.6, 37.8, 37.7 | 13.3-14.9 / 13.1-14.2 | 7.5-8.4 / 5.8-6.4 | 2.3 |
+
+- In 3D the first mesh after a decomposition no longer needs the second pass of the ghost search over most tetrahedra, and the
+  cell checks shrink (cosmological box 16.3 s to 3.4 s): the runs become 4 to 21 per cent faster, the cosmological box 9.6 per
+  cent. In 2D the cheaper ghost search is used up by the repair, as M12 expected (section 29.4): `gresho_2d` is unchanged.
+- The current sheet (128^2, 4 and 8 ranks) and `sedov_3d` (8 ranks) varied by up to 30 per cent between repeats of the same
+  binary during these measurements; their differences (-24 to +27 per cent) are not significant.
+- A first pair of the cosmological box is not used: the run before the change took 1345 s with the gravity tree at 591 s, the
+  one after it 497 s with 218 s, i.e. the machine state changed between the runs; in the second pair the gravity tree took 213.7
+  s and 213.3 s.
+- Memory: the largest allocation over the tasks (without the generic buffers) is unchanged within 0.3 MB in all cases (for
+  example 1338.8 against 1338.6 MB in `evrard_3d`, 2859.3 against 2859.1 MB in the zoom): the list now survives the particle
+  exchange of the decomposition, but that is not the high-water mark.
+- The option stays off by default (decision 44); the examples are unchanged.

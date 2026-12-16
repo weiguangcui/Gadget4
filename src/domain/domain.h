@@ -26,6 +26,10 @@ enum domain_options
   SERIAL_SUBFIND
 };
 
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+class voronoi; /* mesh/mesh.h: the moving-mesh solver, whose list of connections the decomposition repairs */
+#endif
+
 template <typename partset> /* partset will either be the 'simparticles' or the 'lightconeparticles' class is the matching
                                particle_data struct */
 class domain : public setcomm
@@ -54,6 +58,13 @@ class domain : public setcomm
   int NTopleaves;
 
   int MultipleDomains = 1;
+
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+  /* set by voronoi::treeallocate() for the domain of the simulation particles: its STANDARD decompositions repair the list of
+   * connections of the cells (AREPO: domain/domain_DC_update.c). It stays NULL for every other domain object (SUBFIND,
+   * light-cone particles). */
+  voronoi *VoronoiMesh = NULL;
+#endif
 
   int MaxTopNodes; /**< Maximum number of nodes in the top-level tree used for domain decomposition */
 

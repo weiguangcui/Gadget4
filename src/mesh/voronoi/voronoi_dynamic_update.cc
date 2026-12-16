@@ -35,9 +35,13 @@
  * - Positions of mesh-generating points are converted from GADGET-4's integer coordinates.
  * - peano_hilbert_order_DP() (AREPO: domain/peano.c) is part of this file; it uses GADGET-4's Peano-Hilbert keys.
  * - AREPO's global communication tables (Send_count, ...) are local arrays here.
- * - GADGET-4 drops the list at every domain decomposition instead of repairing it (AREPO: domain_DC_update.c;
- *   documentation/moving_mesh_design.md, section 6.3). voronoi_free_connectivity() is new; create_mesh() calls
- *   voronoi_init_connectivity() if there is no list.
+ * - Without VORONOI_REPAIR_CONNECTIVITY, GADGET-4 drops the list at every domain decomposition instead of repairing it
+ *   (documentation/moving_mesh_design.md, section 6.3). With the option, the domain decomposition repairs it as AREPO's
+ *   domain_DC_update.c does (mesh/voronoi/voronoi_dc_update.cc, M13), and the list is dropped only at FoF/SUBFIND outputs and
+ *   for the group finding on the light-cone. voronoi_free_connectivity() is new; create_mesh() calls voronoi_init_connectivity()
+ *   if there is no list. With the option, the list grows through voronoi_grow_connectivity(), which moves it to the top of the
+ *   memory stack if a non-movable block of the neighbour tree lies behind it.
+ * - The index of a neighbour on the local task is checked before it is used, also for requests from other tasks.
  * - The periodic image of a neighbour is determined from the present positions when the list is used
  *   (nearest_image_flags()), not taken from the list: GADGET-4's coordinates wrap at any time, AREPO's only at a
  *   domain decomposition.
@@ -270,6 +274,12 @@ int voronoi::voronoi_get_connected_particles(tessellation *T)
                 {
                   p = DC[q].index; /* particle index */
 
+                  /* GADGET-4: checked before P[p] is read (AREPO checks after the drift below) */
+                  if(p < 0 || p >= Tp->NumGas)
+                    {
+                      Terminate("strange p=%d (Ngas=%d) for q=%d Nvc=%d", p, Tp->NumGas, q, Nvc);
+                    }
+
                   if(P[p].getType() == 0)
                     {
                       if(!(P[p].getMass() == 0 && P[p].ID.get() == 0)) /* skip cells that have been swallowed or dissolved */
@@ -277,11 +287,6 @@ int voronoi::voronoi_get_connected_particles(tessellation *T)
                           if(P[p].get_Ti_Current() != All.Ti_Current)
                             {
                               Tp->drift_particle(&P[p], &SphP[p], All.Ti_Current);
-                            }
-
-                          if(p < 0 || p >= Tp->NumGas)
-                            {
-                              Terminate("strange p=%d (Ngas=%d) for q=%d Nvc=%d", p, Tp->NumGas, q, Nvc);
                             }
 
                           double pos[3];
@@ -512,6 +517,9 @@ int voronoi::voronoi_get_connected_particles(tessellation *T)
     {
       p      = ImportedDC[i].index;
       origin = ImportedDC[i].origin;
+
+      if(p < 0 || p >= Tp->NumGas) /* GADGET-4: AREPO has no check here */
+        Terminate("strange requested p=%d (Ngas=%d) from task %d", p, Tp->NumGas, origin);
 
       /* it could happen that the requested point has been refined or was turned into a star, that's why
        * we not necessarily will find all the points requested.
@@ -757,14 +765,26 @@ void voronoi::voronoi_init_connectivity(tessellation *T)
 
 /*! \brief Drops the connectivity.
  *
- *  New in GADGET-4. Called before a domain decomposition, which changes the storage order of the cells that the list
- *  refers to (and frees the neighbour tree, behind which the list is stored). The next create_mesh() starts with an
- *  empty list, as at start-up.
+ *  New in GADGET-4. Without VORONOI_REPAIR_CONNECTIVITY, called before a domain decomposition, which changes the storage order
+ *  of the cells that the list refers to (and frees the neighbour tree, behind which the list is stored). With the option, the
+ *  domain decomposition repairs the list instead, and this function is called only at FoF/SUBFIND outputs and for the group
+ *  finding on the light-cone, after the neighbour tree has been freed: the list may then lie in front of the tree's non-movable
+ *  memory blocks. The next create_mesh() starts with an empty list, as at start-up.
  *
  *  \return void
  */
 void voronoi::voronoi_free_connectivity(void)
 {
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+  if(DCMarked)
+    Terminate("the list of connections is dropped during a domain decomposition");
+
+  voronoi_free_abandoned_connectivity();
+
+  if(DCAbandoned || (DC && Mem.myblock_has_fixed_successor(DC)))
+    Terminate("the list of connections can only be dropped after the neighbour tree has been freed");
+#endif
+
   if(DC)
     {
       Mem.myfree_movable(DC);
@@ -788,7 +808,20 @@ void voronoi::voronoi_update_connectivity(tessellation *T)
   int idx, i, k, q, p_task, p_index, q_task, q_index, q_dp_index, q_image_flags;
   MyIDType p_ID;
 
+#if defined(DEBUG_VORONOI_CONNECTIVITY) && (DEBUG_VORONOI_CONNECTIVITY >= 2)
+  if(MeshFromScratch) /* GADGET-4 (M13), debug only: the reference mesh built without the list neither reads nor changes it */
+    return;
+#endif
+
   TIMER_START(CPU_MESH_DYNAMIC);
+
+#if defined(DEBUG_VORONOI_CONNECTIVITY)
+  /* GADGET-4 (M13), debug only: on a task where a non-movable block lies behind the list, the list is moved to the top of the
+   * memory stack at every update, so that this path of voronoi_grow_connectivity() runs often; it changes the memory layout
+   * (see mesh_prepare()) */
+  if(Mem.myblock_has_fixed_successor(DC))
+    voronoi_grow_connectivity(MaxNvc, MaxNvc, 1);
+#endif
 
   /* let's clear the connection lists of active particles */
   for(idx = 0; idx < Tp->TimeBinsHydro.NActiveParticles; idx++)
@@ -874,7 +907,12 @@ void voronoi::voronoi_update_connectivity(tessellation *T)
                       int n, old_MaxNvc = MaxNvc;
                       T->Indi.AllocFacNvc *= ALLOC_INCREASE_FACTOR;
                       MaxNvc = T->Indi.AllocFacNvc;
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+                      /* GADGET-4 (M13): moves the list if a non-movable block lies behind it */
+                      voronoi_grow_connectivity(old_MaxNvc, MaxNvc, 1);
+#else
                       DC = (connection *)Mem.myrealloc_movable(DC, MaxNvc * sizeof(connection));
+#endif
                       DP = T->DP;
                       VF = T->VF;
 

@@ -116,6 +116,15 @@ void domain<partset>::domain_decomposition(domain_options mode)
 #endif
 
       TIMER_STOPSTART(CPU_PEANO, CPU_DOMAIN);
+
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+      /* (M13) AREPO: domain_voronoi_dynamic_update_execute() (domain/domain.c), after the exchange and the local reordering of the
+       * cells: the list of connections, marked in domain_rearrange_particle_sequence(), is translated to the new storage order.
+       * This must stay before the LIFO frees of domain_key and ListOfTopleaves below (Mem.myfree()): the translation table and
+       * every other block of the repair are allocated after domain_key and are all freed again within this call. */
+      if(VoronoiMesh)
+        VoronoiMesh->domain_voronoi_dynamic_update_execute();
+#endif
     }
 
   Mem.myfree(domain_key);
@@ -355,6 +364,16 @@ void domain<simparticles>::domain_rearrange_particle_sequence(void)
 {
   if(Mode != STANDARD)
     return;
+
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+  /* (M13) AREPO: domain_prepare_voronoi_dynamic_update() and domain_voronoi_dynamic_flag_particles() (domain/domain.c). The cells
+   * are marked while their indices are still those that the list of connections refers to, i.e. before stars and dissolved cells
+   * leave the gas block below and before the exchange; the list is repaired in domain_decomposition() after the local
+   * reordering. topNodes and domain_leaf_cost have been freed (LIFO) before this point; the translation table allocated here
+   * lies behind domain_key and is freed before it. */
+  if(VoronoiMesh)
+    VoronoiMesh->domain_voronoi_dynamic_flag_particles();
+#endif
 
   for(int i = 0; i < Tp->NumGas; i++)
     if(Tp->P[i].getType() != 0) /*If not a gas particle, swap to the end of the list */

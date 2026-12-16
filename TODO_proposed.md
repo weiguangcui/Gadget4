@@ -268,7 +268,8 @@ The user accepted the defaults in brackets on 2026-11-10, with the changes noted
   - Compare wall-clock time and memory per cell with AREPO on the same problem.
   - Measure strong scaling.
   - Do one multi-node run, which exercises the listener ranks.
-- [ ] **M13 (user decision 43 of 2026-12-15; deferred on 2026-12-03).** Port AREPO's repair of the connectivity at domain decompositions
+- [x] **M13 (user decision 43 of 2026-12-15; deferred on 2026-12-03).** Done 2026-12-16 as the option
+  `VORONOI_REPAIR_CONNECTIVITY` (design section 31). Port AREPO's repair of the connectivity at domain decompositions
   (`domain/domain_DC_update.c`, decision 4): it would replace the rebuild of the connectivity from scratch after each domain
   decomposition, which M12 measured at about AREPO's cost (up to about 7 per cent of a cosmological run more); it changes the
   order of point insertion, hence results at round-off level. See design document sections 6.3, 29.4 and 29.9.
@@ -987,3 +988,16 @@ Progress on 2026-11-22:
   difference is no concern, and the proposed check with `ErrTolForceAcc` 0.0005 in both codes is not made.
 - 2026-12-15: user decision 43: the connectivity repair (`domain_DC_update.c`) is ported now as M13; `ISOTHERM_EQS` with
   cells and stretched boxes are future work outside the `moving-mesh` branch.
+- 2026-12-15/16: M13, the connectivity repair (AREPO's `domain_DC_update.c`), as the option `VORONOI_REPAIR_CONNECTIVITY`
+  (decision 44): `mesh/voronoi/voronoi_dc_update.cc`, hooks in `domain/domain.cc`, two helpers in `data/mymalloc.cc` (the list
+  moves when it must grow in front of the neighbour tree), the list dropped at FoF/SUBFIND outputs and for light-cone groups,
+  debug option `DEBUG_VORONOI_CONNECTIVITY` (checks of the list; with 2 comparison with meshes built from scratch). Gates: the
+  option off is bitwise identical to commit `1c3e4d5` in 17 runs and in the SPH regression; with the option all checkers pass
+  (regression, current sheet C1-C3, cosmological box `check.py` and `compare_fields.py`, light cone, merger trees, static-mesh
+  and memory-saving variants), differences within the rank-count scatter; debug checks pass in 20 runs (1 to 8 ranks, stress
+  case, star formation, FoF, zoom with 2.17 million cells) and 8,103 meshes agree with meshes built from scratch (no face
+  missing or extra); restarts (5 cases, FoF included), determinism and listener ranks bitwise. Review: the value-2 debug build
+  changed results because the reference mesh drew random numbers (point location ties); the generator state is now restored.
+  Cost: 3D 4 to 21 per cent faster (cosmological box 9.6), 2D unchanged, memory peak unchanged. The machine suspended twice
+  during the tests (code timers within the limits: the restart test of the cosmological box 1022 + 1140 s, the zoom check
+  1735 s). Design section 31.

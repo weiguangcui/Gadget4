@@ -133,8 +133,9 @@ void sim::run(void)
           if(NgbTree.MeshExists)
             NgbTree.free_mesh();
 #endif
-#ifdef VORONOI
-          /* the list of the neighbours of the cells refers to the storage order of the cells: it is dropped */
+#if defined(VORONOI) && !defined(VORONOI_REPAIR_CONNECTIVITY)
+          /* the list of the neighbours of the cells refers to the storage order of the cells: it is dropped (with
+           * VORONOI_REPAIR_CONNECTIVITY the domain decomposition repairs it, as in AREPO) */
           NgbTree.voronoi_free_connectivity();
 #endif
 
@@ -288,7 +289,8 @@ void sim::run(void)
  * The entries are counted first. If a light-cone buffer is too small for them, it is enlarged before the drift, while the
  * neighbour tree, whose fixed memory blocks lie behind the buffers, is freed. The neighbour tree cannot be built again for
  * particles that have drifted out of their domain, so a domain decomposition is done in this case, as in sim::run() (with
- * VORONOI, the mesh and the connectivity of the cells are freed for it). GADGET-4 enlarged the buffers during the drift, which
+ * VORONOI, the mesh and the connectivity of the cells are freed for it; with VORONOI_REPAIR_CONNECTIVITY the connectivity is
+ * repaired by the domain decomposition instead). GADGET-4 enlarged the buffers during the drift, which
  * stops the code when a fixed memory block lies behind them. The time bins active at this time must have been marked.
  */
 void sim::drift_all_particles_into_lightcone(void)
@@ -303,7 +305,9 @@ void sim::drift_all_particles_into_lightcone(void)
 #ifdef VORONOI
       if(NgbTree.MeshExists)
         NgbTree.free_mesh();
+#if !defined(VORONOI_REPAIR_CONNECTIVITY) /* (otherwise the domain decomposition repairs the list) */
       NgbTree.voronoi_free_connectivity();
+#endif
 #endif
       NgbTree.treefree();
       Domain.domain_free();
@@ -662,12 +666,17 @@ void sim::create_snapshot_if_desired(void)
 #endif
         if(NgbTree.MeshExists)
           NgbTree.free_mesh();
+#if !defined(VORONOI_REPAIR_CONNECTIVITY) /* (otherwise dropped below, after the neighbour tree has been freed) */
         NgbTree.voronoi_free_connectivity();
+#endif
 #endif
 
 #if defined(STARFORMATION) && defined(FOF)
         // do an extra domain decomposition here to make sure that there are no new stars among the block of gas particles
         NgbTree.treefree();
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+        NgbTree.voronoi_free_connectivity(); /* (dropped for FoF/SUBFIND below anyway: not repaired by this decomposition) */
+#endif
         Domain.domain_free();
         Domain.domain_decomposition(STANDARD);
 #ifndef VORONOI /* (with VORONOI the tree is built again after the output, see below) */
@@ -684,6 +693,14 @@ void sim::create_snapshot_if_desired(void)
 #endif
         Sp.TimeBinsGravity.timebins_free();
         Sp.TimeBinsHydro.timebins_free();
+#endif
+
+#if defined(VORONOI_REPAIR_CONNECTIVITY) && defined(FOF)
+        /* the list of connections is dropped here, as GADGET-4 frees its other structures of the cells for FoF and SUBFIND, and is
+         * built anew by the next create_mesh() (AREPO keeps it). This must come after the neighbour tree has been freed: the list
+         * may lie in front of the tree's non-movable memory blocks. With STARFORMATION it was dropped before the extra domain
+         * decomposition above. */
+        NgbTree.voronoi_free_connectivity();
 #endif
 
 #ifdef FOF
@@ -822,9 +839,16 @@ void sim::create_snapshot_if_desired(void)
 #ifdef VORONOI
           if(NgbTree.MeshExists)
             NgbTree.free_mesh();
+#if !defined(VORONOI_REPAIR_CONNECTIVITY)
           NgbTree.voronoi_free_connectivity();
 #endif
+#endif
           NgbTree.treefree();
+#if defined(VORONOI_REPAIR_CONNECTIVITY)
+          /* (dropped after the neighbour tree has been freed, in front of whose non-movable memory blocks the list may lie; it is
+           * built anew by the next create_mesh(), as at a FoF output) */
+          NgbTree.voronoi_free_connectivity();
+#endif
 
           domain<lcparticles> LcDomain(Communicator, &Lp);
 

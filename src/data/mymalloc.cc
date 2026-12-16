@@ -758,6 +758,71 @@ void *memory::myrealloc_movable_fullinfo(void *p, size_t n, const char *func, co
   return Table[nr];
 }
 
+#ifdef VORONOI_REPAIR_CONNECTIVITY
+/** \brief Registers a movable memory block under a new base pointer (new in the moving-mesh port, M13).
+ *
+ *  Mem updates the registered base pointer when it shifts a movable block and sets it to NULL when the block is freed.
+ *  The moving-mesh code uses this to keep an old copy of its list of connections (mesh/voronoi/voronoi_dc_update.cc,
+ *  voronoi_grow_connectivity()) under a pointer of its own while the list itself is allocated anew.
+ *
+ *  \param p pointer to the beginning of the movable block
+ *  \param newbaseptr address of the pointer variable that holds the block from now on
+ *  \param newvarname new name of the block in the memory report, or NULL to keep its name
+ */
+void memory::mychange_basepointer_movable(void *p, void *newbaseptr, const char *newvarname)
+{
+  int nr;
+
+  for(nr = Nblocks - 1; nr >= 0; nr--)
+    if(p == Table[nr])
+      break;
+
+  if(nr < 0)
+    {
+      dump_memory_table();
+      Terminate("Wrong call of mychange_basepointer_movable() - this block has not been allocated!\n");
+    }
+
+  if(MovableFlag[nr] == 0 || newbaseptr == NULL)
+    Terminate("Wrong call of mychange_basepointer_movable() - block %d is not movable, or no new base pointer is given\n", nr);
+
+  BasePointers[nr] = (char **)newbaseptr;
+
+  if(newvarname)
+    {
+      memset(VarName + nr * MAXCHARS, 0, MAXCHARS);
+      strncpy(VarName + nr * MAXCHARS, newvarname, MAXCHARS - 1);
+    }
+}
+
+/** \brief Tells whether a non-movable block lies behind a block (new in the moving-mesh port, M13).
+ *
+ *  This is the condition under which myrealloc_movable() and myfree_movable() refuse the block.
+ *
+ *  \param p pointer to the beginning of the block
+ *  \return 1 if a non-movable block was allocated after this block, otherwise 0
+ */
+int memory::myblock_has_fixed_successor(void *p)
+{
+  int nr;
+
+  for(nr = Nblocks - 1; nr >= 0; nr--)
+    if(p == Table[nr])
+      break;
+
+  if(nr < 0)
+    {
+      dump_memory_table();
+      Terminate("Wrong call of myblock_has_fixed_successor() - this block has not been allocated!\n");
+    }
+
+  for(int i = nr + 1; i < Nblocks; i++)
+    if(MovableFlag[i] == 0)
+      return 1;
+
+  return 0;
+}
+#endif
 
 void memory::check_maxmemsize_setting(int maxmemsize)
 {

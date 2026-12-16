@@ -533,7 +533,9 @@ void sim::do_hydro_step_first_half(void)
       if(NgbTree.MeshExists)
         NgbTree.free_mesh();
 
+#if !defined(VORONOI_REPAIR_CONNECTIVITY) /* (otherwise the domain decomposition repairs the list) */
       NgbTree.voronoi_free_connectivity();
+#endif
 #endif
 
       NgbTree.treefree();
