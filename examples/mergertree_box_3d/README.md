@@ -15,3 +15,7 @@ with restart flag 8 (`Gadget4 param.txt 8 15`).
 - Result (4 ranks): passed. 533, 675 and 394 subhalos in 77, 86 and 58 trees, all consistent; the mesh main branches share at
   least 0.70 of their dark matter with the closer control at every output. See section 26.6 of
   `documentation/moving_mesh_design.md`.
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

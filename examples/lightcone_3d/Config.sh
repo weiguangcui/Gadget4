@@ -1,4 +1,5 @@
 VORONOI
+VORONOI_REPAIR_CONNECTIVITY              # repair the list of neighbours at domain decompositions (M13; faster in 3D)
 PERIODIC
 REGULARIZE_MESH_CM_DRIFT
 REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED

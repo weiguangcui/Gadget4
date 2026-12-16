@@ -19,3 +19,7 @@ Run (8 MPI ranks):
     make -j 8 DIR=examples/sedov_highres_3d
     cd <run directory> && cp <repository>/examples/sedov_highres_3d/{Gadget4,param.txt,create.py,check.py} .
     python3 create.py ./ && mpiexec -np 8 ./Gadget4 param.txt && AREPO_REFERENCE_RUN=<AREPO run> python3 check.py ./
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

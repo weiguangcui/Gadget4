@@ -16,3 +16,7 @@ are split and merged.
 
 Run: `python3 create.py ./`, `make -j 8 DIR=examples/scalar_refine_3d`, `mpiexec -np 8 ./Gadget4 param.txt`,
 `python3 check.py ./`.
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

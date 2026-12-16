@@ -34,3 +34,7 @@ Run (the reference runs use 8 MPI ranks; about 25 s):
 
 GADGET-4 and AREPO agree to 3e-8 (L1) at t = 0.04, which is the level at which AREPO agrees with itself when the
 number of MPI ranks is changed (`documentation/moving_mesh_design.md`, section 21).
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

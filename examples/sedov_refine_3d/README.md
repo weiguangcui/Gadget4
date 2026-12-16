@@ -18,3 +18,7 @@ port do not use.
 - In this directory, `Config.sh` and `param.txt` are the GADGET-4 versions, made with `tools/arepo_to_gadget4.py`
   from the AREPO settings described above. The reference runs use 8 MPI ranks (about 40 seconds). Both codes pass;
   their cell counts agree to 0.1 per cent (`documentation/moving_mesh_design.md`, section 23).
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

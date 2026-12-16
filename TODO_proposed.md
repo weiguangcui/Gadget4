@@ -1001,3 +1001,7 @@ Progress on 2026-11-22:
   Cost: 3D 4 to 21 per cent faster (cosmological box 9.6), 2D unchanged, memory peak unchanged. The machine suspended twice
   during the tests (code timers within the limits: the restart test of the cosmological box 1022 + 1140 s, the zoom check
   1735 s). Design section 31.
+- 2026-12-16: user decision 45: `VORONOI_REPAIR_CONNECTIVITY` set in the `Config.sh` of the 14 3D examples (READMEs updated;
+  1D/2D examples and the translator unchanged; the copies in `~/mm-reference/extra-examples/*/Config-mesh.sh` too). The 3D
+  regression from the examples passes (9 tests plus the star-formation, cooling, light-cone and merger-tree checkers) and is
+  bitwise identical to the option-on runs of the M13 gates; all mesh examples build with plain `make`.

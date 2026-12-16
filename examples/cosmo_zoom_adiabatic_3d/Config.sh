@@ -1,6 +1,7 @@
 # GADGET-4 configuration translated from cosmo_zoom_adiabatic_3d/Config.sh by tools/arepo_to_gadget4.py
 
 VORONOI                                  # moving-mesh hydrodynamics (added by arepo_to_gadget4.py)
+VORONOI_REPAIR_CONNECTIVITY              # repair the list of neighbours at domain decompositions (M13; faster in 3D)
 PERIODIC                                 # periodic box (AREPO's default; required by VORONOI)
 SELFGRAVITY                              # gravitational intraction between simulation particles/cells
 HIERARCHICAL_GRAVITY                     # use hierarchical splitting of the time integration of the gravity

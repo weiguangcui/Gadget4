@@ -61,3 +61,7 @@ voids, none in halos), most likely, at least in part, from the same cause; and t
 concentrated in GADGET-4 at z = 1 (gas denser than 200 times the mean +1.2 per cent, gas inside 0.5 R200m +0.5 per cent),
 probably from AREPO's smaller largest step (its time-step limit from the PM displacement, which GADGET-4 does not have with
 `TREEPM_NOTIMESPLIT`). Wall-clock time 3.87 h against 3.19 h (1.21).
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

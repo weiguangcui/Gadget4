@@ -30,3 +30,7 @@ cold gas sphere, with the cells coupled to self-gravity, run with AREPO and GADG
   2026-11-21 (`documentation/moving_mesh_design.md`, section 17, decision 19), `check.py` now requires the largest change
   of the total energy (relative to |E_pot(0)|) to agree with that of AREPO's run of the same test to 0.01 (AREPO's run
   is found as described in `../sedov_3d/README.md`). Both codes pass; the energy changes differ by 0.0018.
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

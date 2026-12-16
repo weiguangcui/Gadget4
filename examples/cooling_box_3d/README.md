@@ -25,3 +25,7 @@ evolution as with SPH.
 Run each version in its own directory: copy `create.py`, `check.py`, `param.txt` and `Config.sh` (or `param-sph.txt`
 and `Config-sph.sh`, renamed to `param.txt` and `Config.sh`) there, then `python3 create.py ./`,
 `make -j 8 DIR=<directory>`, `mpiexec -np 4 ./Gadget4 param.txt`; finally `python3 check.py <SPH dir> <mesh dir> True`.
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

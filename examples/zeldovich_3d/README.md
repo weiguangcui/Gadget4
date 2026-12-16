@@ -30,3 +30,7 @@ cells, checked against the analytic Zel'dovich solution.
   As decided by the author of the test plan on 2026-11-21 (section 17, decision 19), from 0.6 of the caustic amplitude on
   (here a = 0.398) `check.py` requires the density error to agree with that of AREPO's run of the same test to 0.01
   instead (AREPO's run is found as described in `../sedov_3d/README.md`). Both codes pass; their errors differ by 7e-4.
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

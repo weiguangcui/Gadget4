@@ -1,6 +1,7 @@
 # GADGET-4 configuration translated from arepo_settings/Config.sh by tools/arepo_to_gadget4.py
 
 VORONOI                                  # moving-mesh hydrodynamics (added by arepo_to_gadget4.py)
+VORONOI_REPAIR_CONNECTIVITY              # repair the list of neighbours at domain decompositions (M13; faster in 3D)
 PERIODIC                                 # periodic box (AREPO's default; required by VORONOI)
 REGULARIZE_MESH_CM_DRIFT                 # Mesh regularization; Move mesh generating point towards center of mass to make cells rounder.
 REGULARIZE_MESH_CM_DRIFT_USE_SOUNDSPEED  # Limit mesh regularization speed by local sound speed

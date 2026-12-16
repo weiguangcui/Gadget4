@@ -1036,6 +1036,8 @@ Decided by the user on 2026-12-05 (section 30):
     option `DEBUG_VORONOI_CONNECTIVITY` (1: checks of the list; 2: also comparison with meshes built from scratch) is part of
     the code. Granted time: `mergertree_box_3d` on 8 ranks, a second timing pair of the cosmological box, the debug check of the
     zoom with the high-resolution PM grid up to 45 minutes.
+45. `VORONOI_REPAIR_CONNECTIVITY` is set in the `Config.sh` of the 14 3D examples (2026-12-16); the 1D and 2D examples and the
+    translator `tools/arepo_to_gadget4.py` are unchanged. The example READMEs say so.
 
 Still a proposal:
 
@@ -2883,4 +2885,5 @@ GADGET-4's own cumulative timers (`cpu.txt`); "mesh" is the timer `voronoi` (mes
 - Memory: the largest allocation over the tasks (without the generic buffers) is unchanged within 0.3 MB in all cases (for
   example 1338.8 against 1338.6 MB in `evrard_3d`, 2859.3 against 2859.1 MB in the zoom): the list now survives the particle
   exchange of the decomposition, but that is not the high-water mark.
-- The option stays off by default (decision 44); the examples are unchanged.
+- The option stays off by default (decision 44); the user switched it on in the 14 3D examples on 2026-12-16 (decision 45),
+  not in the 1D and 2D examples (where it is refused, or brings nothing) and not in `tools/arepo_to_gadget4.py`.

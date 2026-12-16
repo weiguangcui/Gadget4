@@ -1,6 +1,7 @@
 # GADGET-4 configuration translated from arepo_settings/Config.sh by tools/arepo_to_gadget4.py
 
 VORONOI                                  # moving-mesh hydrodynamics (added by arepo_to_gadget4.py)
+VORONOI_REPAIR_CONNECTIVITY              # repair the list of neighbours at domain decompositions (M13; faster in 3D)
 PERIODIC                                 # periodic box (AREPO's default; required by VORONOI)
 GAMMA=2                                  # Adiabatic index of gas; 5/3 if not set
 READ_MASS_AS_DENSITY_IN_INPUT            # Reads the mass field in the IC as density

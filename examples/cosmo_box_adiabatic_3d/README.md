@@ -36,3 +36,7 @@ Update of 2026-12-03 (user decisions, section 29.10 of the design document):
   value, a floor) (criteria in its docstring, fixed before the run). Passed at every output; every statistic at most 0.71 of
   its limit (with `RCUT=7` in both codes: at most 0.73); cross-correlation of the density fields with AREPO's at least 0.997 up to the particle Nyquist frequency. Plots are
   written to `<run directory>/plots_fields/`.
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).

@@ -1,4 +1,5 @@
 VORONOI
+VORONOI_REPAIR_CONNECTIVITY              # repair the list of neighbours at domain decompositions (M13; faster in 3D)
 PERIODIC
 DOUBLEPRECISION=1
 COOLING

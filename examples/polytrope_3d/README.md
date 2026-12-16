@@ -20,3 +20,7 @@ hydrostatic equilibrium, with the cells coupled to self-gravity, must stay stati
 - AREPO shifts the box randomly at every domain decomposition when self-gravity is on and then writes a wrong
   `CenterOfMass` field, which `check.py` uses; for comparisons, run AREPO with `DO_NOT_RANDOMIZE_DOMAINCENTER`
   (`documentation/moving_mesh_design.md`, section 22). Both codes pass.
+
+`Config.sh` also sets `VORONOI_REPAIR_CONNECTIVITY` (milestone M13, user decision of 2026-12-16): the list of neighbours
+of the cells is repaired at domain decompositions, as AREPO always does, instead of being built anew; this changes results
+at the level of round-off and makes 3D runs faster (documentation/moving_mesh_design.md, section 31).
