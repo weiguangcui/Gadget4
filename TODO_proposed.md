@@ -1005,3 +1005,18 @@ Progress on 2026-11-22:
   1D/2D examples and the translator unchanged; the copies in `~/mm-reference/extra-examples/*/Config-mesh.sh` too). The 3D
   regression from the examples passes (9 tests plus the star-formation, cooling, light-cone and merger-tree checkers) and is
   bitwise identical to the option-on runs of the M13 gates; all mesh examples build with plain `make`.
+- 2026-12-16: remaining M13 tests (3 or 4 ranks, each verified by a second agent; `~/mm-reference/m13/remaining/`), design
+  section 31.2. Light-cone groups with gas: 12 repairs, all checks pass, 7 light-cone catalogues as before (all empty, also
+  before M13), the run without the debug option bitwise identical in all 40 HDF5 outputs. Galilean test of `sedov_3d` (boost
+  (1, 0.5, 0)): 4.6e-2 (L1) with and without the option alike, boosted runs with and without it 1.7e-10 apart; the 3D break
+  itself (yee_2d: 3e-7) is AREPO's too (its boosted `sedov_3d` run: 4.62e-2 against GADGET-4's 4.64e-2). FoF/SUBFIND with
+  cooling and star formation: to a = 0.26 not possible (GADGET-4's unchanged cooling stops at a = 0.1433 in
+  `convert_u_to_temp()` at the 10 K table bottom with `MinGasTemp` 5 K; inferred cause, not tried); run to a = 0.126 with an
+  output added at a = 0.123 (accepted by the user, decision 46): 525 repairs pass, option alone bitwise identical, no repair at the extra
+  decomposition of `STARFORMATION`, one star in a group. `FORCETEST`: 0.01 passes (no extra decomposition), 2 repairs the
+  list before `endrun()`. `SECOND_ORDER_LPT_ICS` is not usable with cells, with or without the option (the correction
+  rebuilds tree and domain while the step-0 mesh exists; `free_mesh()` stops the run): refused in `constants.h`
+  (user decision 46). `RANDOMIZE_DOMAINCENTER` with `DEBUG_VORONOI_CONNECTIVITY=2`: 526 repairs and mesh
+  comparisons pass, `check.py` passes; not bitwise to the shifted run without the option (shift and point location share the
+  random numbers), within the effect of the shift. Documentation: `04_config-options.md`, `12_moving_mesh.md` (option, tests,
+  `SECOND_ORDER_LPT_ICS` as a limitation).

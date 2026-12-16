@@ -1038,6 +1038,10 @@ Decided by the user on 2026-12-05 (section 30):
     zoom with the high-resolution PM grid up to 45 minutes.
 45. `VORONOI_REPAIR_CONNECTIVITY` is set in the `Config.sh` of the 14 3D examples (2026-12-16); the 1D and 2D examples and the
     translator `tools/arepo_to_gadget4.py` are unchanged. The example READMEs say so.
+46. After the remaining M13 tests (2026-12-16, section 31.2): `SECOND_ORDER_LPT_ICS` is refused with `VORONOI` (`constants.h`;
+    its correction rebuilds tree and domain while the first mesh exists, and with HDF5 initial conditions it is incomplete
+    upstream); the shortened test of FoF/SUBFIND with cooling and star formation (to a = 0.126, output added at a = 0.123) is
+    accepted.
 
 Still a proposal:
 
@@ -2858,6 +2862,65 @@ star-formation and cooling boxes; all checkers pass (those that look up AREPO's 
   domain's communicator is used.
 - A test build that fills every new Mem block with a fixed byte (0, then 255) gave bitwise identical results
   (`sedov_refine_3d` with the option, 8 ranks, to t = 0.01): the mesh code reads no uninitialized memory there.
+
+Further tests (2026-12-16; 3 or 4 ranks, each run checked by a second agent; runs in `~/mm-reference/m13/runs/`, reports in
+`~/mm-reference/m13/remaining/`). Group catalogues were compared dataset by dataset (`compare_snapshots.py` reads only the
+particle data of a file and reports any group catalogue as identical).
+
+- **Light-cone groups** (`LIGHTCONE_PARTICLES_GROUPS` with gas, the smoke test of section 26.4 restarted from its first
+  snapshot on 3 ranks, value 1): 12 repairs, all checks pass. Both enlargements of the light-cone buffers are followed by a
+  decomposition that repairs the list, and each of the 7 group findings by a new set-up of the list; the 7 light-cone group
+  catalogues are written as before. The run without the debug option is bitwise identical in all 40 HDF5 outputs
+  (snapshots, FoF and light-cone catalogues, cone files, maps; only the `Config` attribute of the debug option differs).
+  Against commit `1c3e4d5` the largest L1 difference at the end is 1.1e-4, against 7.6e-5 between that code's runs on 3 and
+  4 ranks. All catalogues of this setup contain no group (before M13 too): the test covers the code path, not the content.
+- **Galilean invariance in 3D** (`galilean_test.py sedov_3d 1 0.5 0`, boosted run on 4 ranks against the unboosted run on 8):
+  largest L1 difference 4.6e-2 at t = 0.04 (internal energy; velocity 2.5e-2, density 3.9e-3), the same to every printed digit
+  with the option and without it (code of commit `1c3e4d5`). The two boosted runs differ by 1.7e-10, the two unboosted ones by
+  2.1e-8 (scatter of `1c3e4d5` between 4 and 8 ranks 3.1e-8), with 24 repairs while cells cross the periodic faces: the option
+  does not change the Galilean behaviour. The break itself is much larger than in `yee_2d` (3e-7, section 21); the boosted
+  runs take 103 steps instead of 105 and their timestep hierarchies differ by sync point 50. AREPO breaks it by as much:
+  its boosted run of `sedov_3d` (`galilean_test.py sedov_3d 1 0.5 0 --arepo`) differs from its unboosted run by 4.62e-2
+  (internal energy; velocity 2.44e-2, density 3.90e-3), against GADGET-4's 4.64e-2: the break belongs to the scheme for this
+  strong shock, not to the port.
+- **FoF/SUBFIND with cooling and star formation** (the cosmological box with `COOLING`, `STARFORMATION`,
+  `FOF_SECONDARY_LINK_TYPES=17` and the cooling and star-formation parameters of the star-formation box): the run to a = 0.26
+  was not possible. GADGET-4's cooling (unchanged since the import) stops at a = 0.1433 (z = 5.98) with a convergence failure
+  in `convert_u_to_temp()`: after the UV background switches on (z = 6.08), the temperature iteration of cold gas at mean
+  density alternates between 9.07 K and 10.0 K across the bottom of the cooling table (10 K), below which the gas is taken as
+  neutral. `MinGasTemp` is 5 K, the adiabatic box's value; that this is the cause is inferred (a higher floor, a physics
+  choice, was not tried), and no run without the option reached that time. Up to the stop all 466 repairs passed the checks
+  (value 1). Instead the runs stop at a = 0.126 with an output added at a = 0.123 (two FoF/SUBFIND outputs; changes beyond the
+  planned test, accepted by the user, decision 46). With value 1 all 525 repairs pass; the option alone is bitwise identical to it
+  (snapshots and group catalogues). At both outputs the extra decomposition of `STARFORMATION` does not repair, and the list
+  is set up anew after the group finding (`main/run.cc`). One star forms (a = 0.1203, in the most massive group). Without the
+  option no star forms (0.4 and 0.25 stars expected from `sfr.txt` with and without), and FoF finds 3 groups instead of 2 (the
+  third with 33 particles, at the limit of 32); gas plus stars conserve the mass exactly, and the dark-matter positions differ by
+  1e-5 kpc/h (median) and up to 30 kpc/h in the collapsed regions. No scatter run of this setup exists, so that this is amplified
+  round-off plus one random star-formation event is inferred. `check.py` was not run (it assumes no star formation).
+- **`FORCETEST`** (`evrard_3d` to t = 0.4, with `EVALPOTENTIAL`): `FORCETEST=0.01` makes no extra domain decomposition; with
+  `DEBUG_VORONOI_CONNECTIVITY=1` all 18 repairs pass and `forcetest.txt` is written (relative force error median 5.4e-4, largest 3.5e-3, as
+  without the option). Only `FORCETEST` >= 2 repeats the force test after a new decomposition (`gravity/gravity.cc`); there
+  the list is repaired (272,918 connections, all checks pass) before `endrun()` ends the run, as designed. Without the
+  option that repeat neither drops nor repairs the list, which is harmless only because the run ends: like
+  `SECOND_ORDER_LPT_ICS` below, it rebuilds the neighbour tree and the domain while the mesh exists.
+- **`SECOND_ORDER_LPT_ICS`**: not usable with cells, with or without the option. On a copy of the cosmological box's initial
+  conditions moved back by the Zel'dovich displacement (with `SecondOrderICMasses`), the correction runs (fac1 = 203.562) and
+  the decomposition after it repairs the list correctly, but the run stops at the first `free_mesh()` (`kicks.cc`) with
+  "behind block=31 there are subsequent non-movable allocated blocks": `second_order_ic_correction()` frees and rebuilds the
+  neighbour tree and the domain inside the gravity of step 0, after `create_mesh()`. Upstream limits besides: with HDF5
+  initial conditions (without `GADGET2_HEADER`) neither the flag of second-order initial conditions nor `LptScalingfactor`
+  is read, so fac2 = 0. The user decided to refuse the combination (decision 46): `constants.h` stops the build for
+  `SECOND_ORDER_LPT_ICS` with `VORONOI`.
+- **`RANDOMIZE_DOMAINCENTER`** (`evrard_3d`, full run, value 2): 526 repairs, all checks pass; the 526 meshes built from the
+  repaired list have no face missing or extra, largest relative differences of face areas 2.1e-13, volumes 4.0e-13, cell
+  centres 1.5e-12 (face centres 4.8e-6, most likely from a face just above the 1e-10 area threshold, whose centre is poorly
+  defined; 1e-12 elsewhere). `check.py` passes (energy change 0.3579 of |E_pot(0)|, AREPO 0.3553). The run is not bitwise
+  equal to the shifted run without the option: from the third decomposition on the shift vectors differ, because the shift
+  (`domain_box.cc`) and the tie-breaking of the 3D point location draw from the same random number generator, and building
+  the first mesh from the repaired list changes how often it is called. The present code without the option reproduces the
+  earlier shifted run bitwise (all 19 shift vectors equal, to t = 0.4). The density L1 difference, 2.9e-4 at t = 0.4 and
+  1.8e-2 at the end, is within the effect of the shift itself (section 30.3: 2.2e-3 and 2.8e-2).
 
 31.3 Cost
 ---------

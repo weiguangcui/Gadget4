@@ -13,7 +13,7 @@ mapping of AREPO's files and variables to GADGET-4, and all
 intentional deviations from AREPO are described in
 `documentation/moving_mesh_design.md`.
 
-**Status (milestones M4 to M11b).** The finite-volume solver (exact and
+**Status (milestones M4 to M13).** The finite-volume solver (exact and
 HLLC Riemann solvers, slope-limited linear reconstruction, the two flux
 half-steps per step of Pakmor et al. 2016, motion and regularization
 of the mesh), the construction of the mesh in 1D, 2D and 3D on any
@@ -27,7 +27,9 @@ symmetric 1D mesh (`ONEDIMS_SPHERICAL`), its memory option
 `OPTIMIZE_MEMORY_USAGE`, its refinement restricted to
 high-resolution gas (`REFINEMENT_HIGH_RES_GAS`) and its ideal
 magnetohydrodynamics (`MHD`, with the HLLD Riemann solver and Powell
-cleaning) are ported.
+cleaning) are ported. AREPO's repair of the list of cell neighbours at
+domain decompositions is ported as an option
+(`VORONOI_REPAIR_CONNECTIVITY`).
 
 
 Usage                                                      {#mm_usage}
@@ -72,6 +74,34 @@ factor sqrt(4 pi)); `MHD_SEEDFIELD` sets a uniform field at the start
 instead. Snapshots contain `MagneticField` and
 `MagneticFieldDivergence` (and `BfieldGradient` with
 `OUTPUT_BFIELD_GRADIENT`).
+
+**Neighbour list across domain decompositions.** Each mesh is seeded
+with the list of the neighbours of every cell in the previous mesh
+(AREPO's connectivity list). By default this list is dropped at every
+domain decomposition, and the first mesh after it is built without it.
+With `VORONOI_REPAIR_CONNECTIVITY` the list is repaired there instead,
+as AREPO always does (`domain_DC_update.c`): its references are
+translated to the new order and task of the cells, and entries of
+cells that have become stars or have been dissolved are dropped. The
+mesh is the same either way; the option changes the order in which
+the points are inserted, hence the results at the level of round-off
+(with `RANDOMIZE_DOMAINCENTER` also the sequence of random shifts, see
+the option's entry in the list of compile options), and it makes the
+first mesh after a decomposition much cheaper. In 3D the timed runs
+(cosmological box, `evrard_3d`, a zoom) are 4 to 21 per cent faster
+with it (the cosmological box of the examples 10 per cent), with the same memory peak; in 2D the
+saving is used up by the repair. The option is off by default, is set
+in the `Config.sh` of the 14 3D examples, and is not available in 1D,
+whose mesh has no list. At outputs with group finding and for the
+group finding on the light-cone the list is still dropped and built
+anew. For tests of new setups, `DEBUG_VORONOI_CONNECTIVITY=1` checks
+the list at every mesh and around every repair (its structure, and a
+hash over all pairs of neighbours before and after the repair) and
+stops the code at any mismatch; `DEBUG_VORONOI_CONNECTIVITY=2` also
+compares the first mesh after each repair with a mesh built from
+scratch, which roughly doubles the cost of these meshes and is not
+available with `LIGHTCONE`. In the tests neither value changed the
+results.
 
 **Writing baryon models for both methods.** A model that reads and
 changes gas only through the functions of `src/hydro/gas_access.h`
@@ -265,6 +295,24 @@ round-off so strongly that AREPO's own runs on 4 and 8 ranks differ by
 first 0.2 time units the codes agree to round-off). Timed under equal
 conditions (see below), GADGET-4 is faster than AREPO on this problem.
 
+**Repair of the neighbour list.** Without `VORONOI_REPAIR_CONNECTIVITY`
+the results are bitwise those of the code before the option was added.
+With it, all checkers pass, and in the regression tests the results
+differ from those without it by less than the scatter between runs on
+4 and 8 ranks (in a light-cone run by about the scatter between 3 and
+4 ranks); with `RANDOMIZE_DOMAINCENTER` the sequence of random shifts
+changes, and the results differ by less than the shift itself changes
+them. About 8,600 meshes built from repaired lists (in 2D and 3D, with
+refinement, self-gravity, comoving integration and the random box
+shift) have the same faces as meshes built from scratch at the same
+time (faces below 1e-10 of a cell's surface are not compared), with
+areas and volumes equal within 4e-13. The checks of the list pass in runs
+on 1 to 8 ranks, with star formation, FoF and SUBFIND (also with
+cooling and star formation together), light-cone group finding, the
+force test and a zoom simulation with 2.2 million cells. Runs
+interrupted and resumed from restart files are bitwise identical to
+uninterrupted ones.
+
 **Performance.** Pinned to identical cores, the mesh hydrodynamics runs
 7 to 22 per cent faster than AREPO and scales alike from 1 to 8 ranks
 (and 9 to 14 per cent faster again since the domain decomposition
@@ -275,7 +323,9 @@ with GADGET-4's default `RCUT=7`, which the examples, the translator
 and AREPO's comparison runs use wherever AREPO's configuration sets no
 `RCUT`): GADGET-4's gravity opens tree
 nodes more conservatively, and the mesh connectivity is rebuilt after
-each domain decomposition. Its matter distribution (power spectra,
+each domain decomposition (these timings are without
+`VORONOI_REPAIR_CONNECTIVITY`, which makes this box about 10 per cent
+faster). Its matter distribution (power spectra,
 density distributions, images, mass functions) agrees with AREPO's
 within AREPO's own scatter between rank counts. A cell needs 2.1 kB of memory in
 2D and about 3 kB in 3D (AREPO 2.4 kB). Runs with several shared-memory
@@ -319,7 +369,14 @@ Limitations                                                {#mm_limits}
   comoving integration or a cosmological constant in physical
   coordinates; particles wrap at the faces of the box).
 - `ISOTHERM_EQS` and stretched boxes (`LONG_X_BITS` etc.) are not
-  available with cells (planned for later).
+  available with cells (future work, outside this branch).
+- `SECOND_ORDER_LPT_ICS` is refused with cells: its correction rebuilds
+  the neighbour tree and the domain while the first mesh exists, which
+  then cannot be freed (and with HDF5 initial conditions GADGET-4 reads
+  neither the flag nor the scale factor of second-order initial
+  conditions). Use initial conditions that already contain the
+  second-order displacements (e.g. N-GenIC with `NGENIC_2LPT`, or
+  MUSIC).
 - Self-gravity in 2D and in the plain 1D mesh has not been tested: the
   gravity of GADGET-4 is three-dimensional (AREPO uses a 2D PM solver in
   2D).

@@ -395,6 +395,13 @@
 #error "DEBUG_VORONOI_CONNECTIVITY=2 cannot be combined with LIGHTCONE (use the value 1)"
 #endif
 
+/* GADGET-4's second-order correction of the initial conditions rebuilds the neighbour tree and the domain inside the gravity of
+ * the first step, while the first mesh exists, which then cannot be freed; with HDF5 initial conditions it reads neither the flag
+ * nor the scale factor of second-order initial conditions (user decision 46 of 2026-12-16: refused with cells) */
+#if defined(VORONOI) && defined(SECOND_ORDER_LPT_ICS)
+#error "SECOND_ORDER_LPT_ICS is not available with VORONOI: use initial conditions that contain the second-order displacements"
+#endif
+
 /* the 1D mesh requires that all particles in the gas part of the particle array are cells */
 #if defined(ONEDIMS) && defined(STARFORMATION)
 #error "VORONOI: star formation is not available in 1D (ONEDIMS)"

@@ -213,7 +213,8 @@ case.
 Processes the initial conditions before actual simulation start-up to
 add in second order Lagrangian perturbation theory corrections. This
 only works for specially constructed initial conditions created with
-Adrian Jenkin's IC code.
+Adrian Jenkin's IC code. Not available with `VORONOI` (the moving
+mesh).
 
 -------
 
@@ -812,10 +813,21 @@ level of round-off, and the cost of the first mesh after a
 decomposition. At outputs with `FOF` and for the group finding on the
 light-cone (`LIGHTCONE_PARTICLES_GROUPS`), the list is dropped as
 without the option. The list then also persists through the particle
-exchange of the domain decomposition, which raises its memory peak by
-the size of the list (about 32 bytes per neighbour). The option
-requires `VORONOI` and is not available with `ONEDIMS` (the 1D mesh has
-no list).
+exchange of the domain decomposition, which raises the memory in use
+during the exchange by the size of the list (about 32 bytes per
+neighbour); in the tests this was not the high-water mark of the run.
+In 3D the first mesh after a decomposition then needs much less work
+in the ghost search, and the timed 3D runs (cosmological box,
+`evrard_3d`, a zoom) became 4 to 21 per cent faster; in 2D the saving
+is used up by the repair. With
+`RANDOMIZE_DOMAINCENTER` the shift vectors and the tie-breaking of the
+3D point location draw from the same random numbers, so the option
+changes the sequence of shifts, and the results differ from those of a
+run without the option beyond round-off (in the test by less than the
+shift itself changes them).
+The option is off by default; the `Config.sh` files of the 3D examples
+set it. It requires `VORONOI` and is not available with `ONEDIMS` (the
+1D mesh has no list).
 
 -------
 
